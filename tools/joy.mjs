@@ -1,0 +1,15 @@
+import puppeteer, { KnownDevices } from 'puppeteer-core';
+const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: true, args: ['--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-sandbox'] });
+const p = await b.newPage();
+await p.emulate(KnownDevices['Pixel 5']);
+p.on('pageerror', (e) => console.log('ERR', e.message));
+await p.goto('http://localhost:8000/index.html'); await p.waitForFunction('!document.getElementById("loading")', { timeout: 90000 });
+const r = await p.$eval('#stick', (e) => { const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
+await p.touchscreen.touchStart(r[0], r[1]); await p.touchscreen.touchMove(r[0] - 20, r[1] - 40);
+await new Promise((x) => setTimeout(x, 4000));
+console.log(await p.evaluate(() => JSON.stringify({ vf: window.__game.P.vf.toFixed(1), steer: window.__game.P.steer.toFixed(2) })));
+await p.screenshot({ path: './shots/joystick.png' });
+await p.touchscreen.touchEnd();
+await new Promise((x) => setTimeout(x, 400));
+console.log(await p.$eval('#stick i', (e) => e.style.transform || 'centered'));
+await b.close();

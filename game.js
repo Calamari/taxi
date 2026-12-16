@@ -430,21 +430,46 @@ let touched = false;
 addEventListener('keydown', (e) => { const k = KEYMAP[e.code]; if (k) { keys[k] = true; e.preventDefault(); hideHelp(); } });
 addEventListener('keyup', (e) => { const k = KEYMAP[e.code]; if (k) keys[k] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-for (const btn of document.querySelectorAll('#touch button')) {
-  const k = KEYMAP[btn.dataset.k];
-  btn.addEventListener('pointerdown', (e) => { keys[k] = true; btn.setPointerCapture(e.pointerId); hideHelp(); });
-  btn.addEventListener('pointerup', () => (keys[k] = false));
-  btn.addEventListener('pointercancel', () => (keys[k] = false));
+// analog joystick (touch / mouse): x = steer, y = throttle, both -1..1
+const stick = { x: 0, y: 0 };
+{
+  const pad = document.getElementById('stick'), knob = pad.querySelector('i');
+  let id = null;
+  const move = (e) => {
+    const r = pad.getBoundingClientRect(), R = r.width / 2;
+    let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R);
+    const max = R * 0.62, d = Math.hypot(dx, dy);
+    if (d > max) { dx *= max / d; dy *= max / d; }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    const dz = (v) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88);
+    stick.x = dz(dx / max); stick.y = dz(-dy / max);
+  };
+  const release = (e) => {
+    if (e.pointerId !== id) return;
+    id = null; stick.x = 0; stick.y = 0;
+    knob.classList.add('back'); knob.style.transform = '';
+    pad.classList.remove('on');
+  };
+  pad.addEventListener('pointerdown', (e) => {
+    id = e.pointerId; pad.setPointerCapture(id); knob.classList.remove('back'); pad.classList.add('on'); hideHelp(); move(e); e.preventDefault();
+  });
+  pad.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
+  pad.addEventListener('pointerup', release);
+  pad.addEventListener('pointercancel', release);
+  pad.addEventListener('lostpointercapture', release);
 }
 function hideHelp() { if (touched) return; touched = true; setTimeout(() => (document.getElementById('help').style.opacity = 0), 4000); }
 
 const MAXV = 32, CAR_R = 1.0;
 function updatePlayer(dt) {
-  const up = keys.up, down = keys.down, hand = keys.hand;
-  const steerIn = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
+  const hand = keys.hand;
+  // throttle -1..1 and steer -1..1 from keys or the analog stick
+  const thr = Math.max(-1, Math.min(1, (keys.up ? 1 : 0) - (keys.down ? 1 : 0) + stick.y));
+  const steerIn = Math.max(-1, Math.min(1, (keys.left ? 1 : 0) - (keys.right ? 1 : 0) - stick.x));
+  const up = thr > 0, down = thr < 0, amt = Math.abs(thr);
   P.steer += (steerIn - P.steer) * Math.min(1, dt * 8);
-  if (up) P.vf += (P.vf < 0 ? 22 : 13 * (1 - P.vf / (MAXV + 4))) * dt;
-  else if (down) P.vf -= (P.vf > 0.5 ? 24 : 7) * dt;
+  if (up) { const top = MAXV * amt; P.vf += (P.vf < 0 ? 22 * amt : P.vf > top ? -(2 + P.vf * 0.25) : 13 * amt * (1 - P.vf / (MAXV + 4))) * dt; }
+  else if (down) P.vf -= (P.vf > 0.5 ? 24 : 7) * amt * dt;
   else P.vf -= Math.sign(P.vf) * Math.min(Math.abs(P.vf), (2 + Math.abs(P.vf) * 0.25) * dt);
   if (hand) P.vf -= Math.sign(P.vf) * Math.min(Math.abs(P.vf), 9 * dt);
   P.vf = Math.max(-9, Math.min(MAXV, P.vf));

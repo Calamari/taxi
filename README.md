@@ -18,6 +18,7 @@ Then open http://localhost:8000.
 
 - **W / ↑** accelerate, **S / ↓** brake and reverse, **A D / ← →** steer
 - **Space** handbrake
+- On touch screens: drag the joystick circle (bottom right). Up/down is throttle and brake/reverse, left/right is steering, both analog; release and it springs back to zero.
 - The camera is close in when the taxi is stopped and zooms out the faster you drive.
 
 ## Files
