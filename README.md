@@ -1,0 +1,33 @@
+# Taxi – aesthetics test level
+
+A small playable top-down city to test the look of a taxi driving game: flat clean colors, soft shadows, top-down camera. Built with [three.js](https://threejs.org) (r187, vendored in `lib/`), no build step.
+
+![screenshot](docs/screenshot.png)
+
+## Run it
+
+ES modules need to be served over HTTP, so opening `index.html` from disk won't work:
+
+```sh
+python3 -m http.server 8000   # or: npx serve .
+```
+
+Then open http://localhost:8000.
+
+## Controls
+
+- **W / ↑** accelerate, **S / ↓** brake and reverse, **A D / ← →** steer
+- **Space** handbrake
+- The camera is close in when the taxi is stopped and zooms out the faster you drive.
+
+## Files
+
+- `index.html` – page, HUD, importmap (`three` → `./lib/three.module.js`)
+- `game.js` – city layout, road graph, traffic lights, AI cars, pedestrians, taxi physics, camera
+- `models.js` – all procedural models (cars, taxi, pedestrians, houses, hotel, traffic lights, lamps, trees, parking lot, park)
+- `models-preview.html` – model gallery (`?view=overview|vehicles|people|hotel|houses|lots|street|signals|roofs|taxi`)
+- `tools/` – headless Chrome scripts (puppeteer-core) used for screenshots and a simulation check
+
+## Debug
+
+`window.__game` exposes the player state, cars, pedestrians, keys, and `step(dt, n)` to advance the simulation without rendering.

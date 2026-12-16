@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Models preview</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#e4dccb}canvas{display:block}
+#hint{position:fixed;left:8px;top:8px;font:12px sans-serif;color:#333;background:#fff8;padding:4px 8px;border-radius:4px}</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
+</head>
+<body>
+<div id="hint">views: ?view=overview | vehicles | people | hotel | houses | lots | street &nbsp; (keys 1-7)</div>
+<script type="module">
+import * as THREE from 'three';
+import * as M from './models.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(1);
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe4dccb);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b0a0, 1.25));
+const sun = new THREE.DirectionalLight(0xfff4e0, 2.3);
+sun.position.set(-60, 140, 50);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.radius = 4;
+sun.shadow.bias = -0.0008;
+sun.shadow.normalBias = 0.12;
+Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 110, bottom: -110, near: 10, far: 400 });
+scene.add(sun, sun.target);
+
+const flat = (w, d, color, x, z, y = 0) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), new THREE.MeshLambertMaterial({ color }));
+  m.position.set(x, y - 0.1, z); m.receiveShadow = true; scene.add(m); return m;
+};
+flat(400, 300, 0xe4dccb, 0, 0, 0.18);            // sidewalk block level
+const put = (o, x, z, ry = 0, y = 0.18) => { o.position.set(x, y, z); o.rotation.y = ry; scene.add(o); return o; };
+
+// ---- street (z = 40..54): asphalt with cars ----
+flat(240, 14, 0x474c5c, 0, 47, 0.2);
+for (let x = -116; x < 118; x += 8) flat(3.5, 0.25, 0xf5ecd7, x, 47, 0.21);
+const types = ['sedan', 'hatch', 'van', 'pickup'];
+let ci = 0;
+types.forEach((t, ti) => {
+  for (let k = 0; k < 2; k++) {
+    const c = M.createCar({ type: t, color: M.CAR_COLORS[ci++ % M.CAR_COLORS.length] });
+    put(c, -44 + ti * 14 + k * 7, 44, Math.PI / 2, 0.2);
+    if (k) c.userData.setBrake(true);
+  }
+});
+const taxi = put(M.createTaxi(), -52, 44, Math.PI / 2, 0.2);
+// oncoming lane
+M.CAR_COLORS.forEach((c, i) => put(M.createCar({ color: c, type: types[(i + 1) % 4] }), -50 + i * 9, 50.2, -Math.PI / 2, 0.2));
+const taxi2 = put(M.createTaxi(), 26, 50.2, -Math.PI / 2, 0.2); taxi2.userData.setBrake(true);
+// cars facing "up" (+Z towards top would be down on screen; rotate PI so nose is up-screen)
+types.forEach((t, i) => put(M.createCar({ type: t, color: M.CAR_COLORS[(i * 3 + 1) % 8] }), 44 + i * 4, 47, Math.PI, 0.2));
+put(M.createTaxi(), 62, 47, Math.PI, 0.2);
+
+// ---- pedestrians on the sidewalk (z = 58) ----
+for (let i = 0; i < 16; i++) {
+  const p = M.createPedestrian();
+  put(p, -52 + i * 2.2, 58 + (i % 3) * 1.3, [0, Math.PI / 2, Math.PI, -Math.PI / 2][i % 4]);
+  p.userData.animate(i * 0.7);
+}
+
+// ---- signals / lamps / trees ----
+['red', 'yellow', 'green'].forEach((s, i) => { const t = put(M.createTrafficLight({ armLength: 4 }), -70 + i * 0 - i * 9, 56, 0); t.userData.setState(s); });
+for (let i = 0; i < 3; i++) put(M.createStreetLamp(), -64 + i * 9, 39, Math.PI / 2);
+flat(60, 12, 0xa9cf8b, 92, 60, 0.19);
+for (let i = 0; i < 12; i++) put(M.createTree({ seed: i + 1, size: 0.85 + (i % 3) * 0.15 }), 66 + (i % 6) * 9.5, 57 + Math.floor(i / 6) * 6.5);
+
+// ---- houses (z = 12..30) ----
+const hs = [
+  { width: 11, depth: 9, floors: 1, seed: 1 }, { width: 10, depth: 11, floors: 1, seed: 2 }, { width: 12, depth: 10, floors: 2, seed: 3 },
+  { width: 9, depth: 9, floors: 2, seed: 4 }, { width: 13, depth: 11, floors: 1, seed: 5 }, { width: 11, depth: 12, floors: 2, seed: 9 },
+  { width: 14, depth: 12, floors: 3, seed: 6 }, { width: 12, depth: 14, floors: 4, seed: 7 }, { width: 16, depth: 12, floors: 3, seed: 8, color: 0xe8735a, roofColor: 0x3e4a6b },
+  { width: 12, depth: 10, floors: 2, seed: 12, color: 0x4fb3bf, roofColor: 0xf4f1ea }, { width: 10, depth: 10, floors: 1, seed: 14, color: 0xf2b84b, roofColor: 0x3e4a6b },
+  { width: 14, depth: 14, floors: 4, seed: 15, color: 0x8e86c9 },
+];
+let hx = -112;
+flat(240, 24, 0xa9cf8b, 0, 20, 0.19);
+hs.forEach((h) => { put(M.createHouse(h), hx + h.width / 2, 20); hx += h.width + 6.5; });
+
+// ---- landmark row (z = -40) ----
+put(M.createHotel({}), -80, -40);
+const lot = put(M.createParkingLot({}), -25, -40);
+lot.userData.spots.forEach((s, i) => { if (i % 3 !== 1) { const c = M.createCar({}); c.position.set(s.x, 0.04, s.z); c.rotation.y = s.rot; lot.add(c); } });
+put(M.createPark({}), 25, -40);
+put(M.createParkingLot({ width: 30, depth: 26 }), 68, -48);
+put(M.createPark({ width: 30, depth: 24 }), 104, -48);
+put(M.createHotel({ width: 26, depth: 20 }), 104, -15);
+
+// ---- camera views ----
+const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 1, 1000);
+const VIEWS = {
+  overview: [0, 0, 265, 12], vehicles: [-32, 47, 40, 3], people: [-36, 59, 26, 4], hotel: [-78, -36, 125, 10],
+  houses: [-8, 20, 150, 8], lots: [0, -40, 150, 6], street: [50, 50, 60, 5], signals: [-76, 52, 45, 4], roofs: [-70, 20, 70, 5], taxi: [-48, 44.5, 16, 2],
+};
+const names = Object.keys(VIEWS);
+function setView(n) {
+  const [x, z, h, tilt] = VIEWS[n] || VIEWS.overview;
+  cam.position.set(x, h, z + tilt);
+  cam.up.set(0, 0, -1);
+  cam.lookAt(x, 0, z);
+  renderer.render(scene, cam);
+  window.__view = n;
+}
+window.setView = setView;
+window.__info = () => renderer.info.render.triangles;
+addEventListener('keydown', (e) => { const n = names[+e.key - 1]; if (n) setView(n); });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); setView(window.__view); });
+setView(new URLSearchParams(location.search).get('view') || 'overview');
+// triangle budget report
+const tris = (o) => { let n = 0; o.traverse((m) => { if (m.isMesh) n += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3; }); return Math.round(n); };
+window.__tris = {
+  sedan: tris(M.createCar({ type: 'sedan' })), hatch: tris(M.createCar({ type: 'hatch' })), van: tris(M.createCar({ type: 'van' })), pickup: tris(M.createCar({ type: 'pickup' })),
+  taxi: tris(M.createTaxi()), ped: tris(M.createPedestrian()), house1: tris(M.createHouse({ floors: 1, seed: 1 })), house2: tris(M.createHouse({ floors: 2, seed: 3, width: 12, depth: 10 })),
+  apt3: tris(M.createHouse({ floors: 3, seed: 6, width: 14, depth: 12 })), apt4: tris(M.createHouse({ floors: 4, seed: 7, width: 12, depth: 14 })),
+  hotel: tris(M.createHotel({})), light: tris(M.createTrafficLight()), lamp: tris(M.createStreetLamp()), tree: [1, 2, 3, 4, 5, 6].map((s) => tris(M.createTree({ seed: s }))),
+  lot: tris(M.createParkingLot({})), park: tris(M.createPark({})),
+};
+window.__ready = true;
+</script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Taxi test level</title>
+<meta name="claude:search" content="A small playable top-down city driving test: you drive a yellow taxi through a few blocks of colorful houses, a hotel, a park and a parking lot while other cars and pedestrians obey traffic lights. Flat clean colors with soft shadows; the camera zooms out the faster you drive. Arrow keys or WASD to drive.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#a9cf8b;font-family:Nunito,system-ui,sans-serif;color:#2c3142}
+canvas{display:block}
+#hud{position:fixed;left:16px;top:16px;display:flex;gap:10px;align-items:stretch;pointer-events:none}
+.chip{background:#f4f1ea;border-radius:14px;padding:10px 16px;box-shadow:0 6px 0 rgba(44,49,66,.18)}
+#title{font-weight:800;font-size:18px;line-height:1.1}
+#title small{display:block;font-weight:600;font-size:13px;opacity:.7}
+#speed{min-width:110px;text-align:right;font-weight:800;font-size:28px;line-height:1}
+#speed small{font-size:13px;font-weight:600;opacity:.7}
+#help{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);font-weight:600;font-size:14px;transition:opacity .8s}
+kbd{display:inline-block;background:#2c3142;color:#f4f1ea;border-radius:6px;padding:1px 7px;font:800 12px Nunito,sans-serif;margin:0 1px}
+#loading{position:fixed;inset:0;display:grid;place-items:center;font-weight:800;font-size:22px;background:#a9cf8b}
+#touch{position:fixed;right:14px;bottom:14px;display:none;gap:8px}
+#touch button{width:64px;height:64px;border:0;border-radius:16px;background:#f4f1ea;font:800 22px Nunito,sans-serif;color:#2c3142;box-shadow:0 5px 0 rgba(44,49,66,.2)}
+@media (pointer:coarse){#touch{display:grid;grid-template-columns:repeat(3,64px)}}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
+</head>
+<body>
+<div id="loading">Building the city…</div>
+<div id="hud">
+  <div class="chip" id="title">Taxi test level<small>aesthetics prototype</small></div>
+  <div class="chip" id="speed">0 <small>km/h</small></div>
+</div>
+<div class="chip" id="help">Drive with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> · <kbd>Space</kbd> handbrake · go fast to see more</div>
+<div id="touch">
+  <span></span><button data-k="ArrowUp">▲</button><span></span>
+  <button data-k="ArrowLeft">◀</button><button data-k="ArrowDown">▼</button><button data-k="ArrowRight">▶</button>
+</div>
+<script type="module" src="./game.js"></script>
+</body>
+</html>
