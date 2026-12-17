@@ -16,7 +16,7 @@ const COL = {
 // Known landmark types. `size` is the default footprint for new placements (w x d in m).
 const LANDMARK_TYPES = {
   'atlantic-hotel': { name: 'Hotel Atlantic', size: [38, 30], model: 'model' },
-  'rathaus': { name: 'Hamburger Rathaus', size: [110, 70] },
+  'rathaus': { name: 'Hamburger Rathaus', size: [110, 46], model: 'model' },
   'hauptbahnhof': { name: 'Hauptbahnhof', size: [220, 120] },
   'dammtor-station': { name: 'Bahnhof Dammtor', size: [80, 40] },
   'st-petri': { name: 'St. Petri', size: [60, 30] },
@@ -1006,6 +1006,9 @@ async function loadDefault() {
 }
 
 // ---------------------------------------------------------------- boot
+// "Drive" only works where the game sits next to the editor (a local checkout); flush edits before opening it
+fetch('../city.html', { method: 'HEAD' }).then((r) => { if (r.ok) $('drive').hidden = false; }).catch(() => {});
+$('drive').addEventListener('click', () => { clearTimeout(saveT); try { localStorage.setItem(STORE_KEY, JSON.stringify(level)); } catch {} });
 renderTools(); renderLayers(); setTool('select');
 new ResizeObserver(resize).observe($('stage')); resize();
 (async () => {

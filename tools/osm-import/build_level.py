@@ -277,8 +277,8 @@ for _, r in seg[(seg.subtype == "rail") & seg["class"].isin(["standard_gauge", "
 
 # ---------------- landmarks ----------------
 LM = [  # (type, display name, building name regex or (lon,lat), model status)
-    ("atlantic-hotel", "Hotel Atlantic", "^Atlantic$", "model"),
-    ("rathaus", "Hamburger Rathaus", "^Rathaus$", "todo"),
+    ("atlantic-hotel", "Hotel Atlantic", "^Atlantic$", "model", "NW"),
+    ("rathaus", "Hamburger Rathaus", "^Rathaus$", "model", "NE"),
     ("hauptbahnhof", "Hamburg Hauptbahnhof", "^Hamburg Hauptbahnhof$", "todo"),
     ("dammtor-station", "Bahnhof Dammtor", "^Hamburg Dammtor Bahnhof$", "todo"),
     ("st-petri", "Hauptkirche St. Petri", "^Hauptkirche St. Petri$", "todo"),
@@ -302,7 +302,8 @@ LM = [  # (type, display name, building name regex or (lon,lat), model status)
 ]
 import re
 landmarks = []
-for t, nm, q, st in LM:
+FACE = {"N": (0, -1), "NE": (1, -1), "E": (1, 0), "SE": (1, 1), "S": (0, 1), "SW": (-1, 1), "W": (-1, 0), "NW": (-1, -1)}
+for t, nm, q, st, *face in LM:
     if isinstance(q, tuple):
         x, z = proj(*q); g = Point(float(x), float(z))
         if t == "kunsthalle":  # unnamed in source: take the largest building there
@@ -320,7 +321,11 @@ for t, nm, q, st in LM:
         mrr = g2.minimum_rotated_rectangle; c = list(mrr.exterior.coords)
         e1 = (c[1][0] - c[0][0], c[1][1] - c[0][1]); e2 = (c[2][0] - c[1][0], c[2][1] - c[1][1])
         long = e1 if math.hypot(*e1) >= math.hypot(*e2) else e2
-        L["rotation"] = round(math.degrees(math.atan2(long[1], long[0])) % 180, 1)
+        r0 = math.degrees(math.atan2(long[1], long[0])) % 180
+        if face:  # turn so the model's front (+Z) looks that way: +Z maps to (-sin r, cos r) on the map
+            f = FACE[face[0]]
+            r0 = max((r0 + k * 90 for k in range(4)), key=lambda r: -math.sin(math.radians(r)) * f[0] + math.cos(math.radians(r)) * f[1])
+        L["rotation"] = round(r0 % 360, 1)
         L["footprint"] = pts(list(g2.simplify(0.8).exterior.coords)[:-1])
     landmarks.append(L)
 

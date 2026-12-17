@@ -15,8 +15,9 @@ html,body{margin:0;height:100%;overflow:hidden;font-family:Nunito,system-ui,sans
 header{grid-column:1/4;display:flex;align-items:center;gap:10px;padding:0 12px;background:var(--ink);color:var(--paper)}
 header h1{font-size:17px;font-weight:800;margin:0 12px 0 0;white-space:nowrap}
 header h1 span{opacity:.6;font-weight:600}
-header button,header label.btn{font:700 13px Nunito,sans-serif;background:#3e4458;color:var(--paper);border:0;border-radius:9px;padding:7px 12px;cursor:pointer}
-header button:hover,header label.btn:hover{background:#4b5269}
+header button,header label.btn,header a.btn{font:700 13px Nunito,sans-serif;background:#3e4458;color:var(--paper);border:0;border-radius:9px;padding:7px 12px;cursor:pointer}
+header a.btn{text-decoration:none}
+header button:hover,header label.btn:hover,header a.btn:hover{background:#4b5269}
 header button:disabled{opacity:.4;cursor:default}
 header .sp{flex:1}
 #levelname{font-weight:700;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -69,6 +70,7 @@ footer .sp{flex:1}
     <button id="redo" title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
     <label class="btn" title="Open a level JSON file">Open…<input id="file" type="file" accept=".json,application/json" hidden></label>
     <button id="reload" title="Discard local edits and reload the bundled Hamburg level">Reset</button>
+    <a id="drive" class="btn" href="../city.html?level=local" target="_blank" hidden title="Drive this level in the game (opens a new tab)">▶ Drive</a>
     <button id="copy" title="Copy the level JSON to the clipboard">Copy JSON</button>
     <button id="save" title="Download the level as JSON (Ctrl+S)">⬇ Export JSON</button>
   </header>
