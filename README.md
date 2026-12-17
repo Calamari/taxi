@@ -21,6 +21,10 @@ Then open http://localhost:8000.
 - On touch screens: drag the joystick circle (bottom right). Up/down is throttle and brake/reverse, left/right is steering, both analog; release and it springs back to zero.
 - The camera is close in when the taxi is stopped and zooms out the faster you drive.
 
+## Fares
+
+About a third of the pedestrians want a ride. While the roof sign is lit (free), they wave at the taxi when it is within ~30 m (yellow pulse under them). Stop with the taxi within 2 m of them and they walk to the rear door and get in. A pulsing coral ring marks a random destination; an arrow at the screen edge points to it when it's off screen. Stop inside the ring to drop them off.
+
 ## Files
 
 - `index.html` – page, HUD, importmap (`three` → `./lib/three.module.js`)

@@ -390,7 +390,7 @@ function pedTarget(p) {
 for (let n = 0; n < 80; n++) {
   const mesh = M.createPedestrian();
   scene.add(mesh);
-  const p = { mesh, bi: Math.floor(rnd() * NB), bj: Math.floor(rnd() * NB), k: Math.floor(rnd() * 4), dir: rnd() < 0.5 ? 1 : -1, lo: rr(-1.1, 1.1), speed: rr(1.1, 1.6), phase: rnd() * 6, mode: 'walk', wait: 0, dodge: [0, 0], dv: [0, 0], hop: 0, h: 0 };
+  const p = { fare: rnd() < 0.3, mesh, bi: Math.floor(rnd() * NB), bj: Math.floor(rnd() * NB), k: Math.floor(rnd() * 4), dir: rnd() < 0.5 ? 1 : -1, lo: rr(-1.1, 1.1), speed: rr(1.1, 1.6), phase: rnd() * 6, mode: 'walk', wait: 0, dodge: [0, 0], dv: [0, 0], hop: 0, h: 0 };
   const a = cornerPos(p, p.bi, p.bj, p.k), b = cornerPos(p, p.bi, p.bj, (p.k + p.dir + 4) % 4), t = rnd();
   p.x = a[0] + (b[0] - a[0]) * t; p.z = a[1] + (b[1] - a[1]) * t;
   p.k = (p.k + p.dir + 4) % 4;
@@ -624,9 +624,138 @@ function updateCars(dt) {
     if (c.brake !== c.lastBrake) { c.mesh.userData.setBrake?.(c.brake); c.lastBrake = c.brake; }
   }
 }
+// ---------- fares ----------
+const HAIL_RANGE = 32, PICKUP_DIST = 2;
+const fare = { passenger: null, dest: null, count: 0, toast: 0 };
+let clock = 0;
+const destRing = new THREE.Group();
+{
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xff7a59, transparent: true, depthWrite: false });
+  const fillMat = new THREE.MeshBasicMaterial({ color: 0xff7a59, transparent: true, opacity: 0.18, depthWrite: false });
+  const r1 = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.2, 48), ringMat);
+  const r2 = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.25, 32), ringMat);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(2.6, 48), fillMat);
+  for (const m of [r1, r2, disc]) { m.rotation.x = -Math.PI / 2; destRing.add(m); }
+  r2.position.y = 0.01;
+  destRing.userData = { r1, r2, ringMat, fillMat };
+  destRing.visible = false;
+  scene.add(destRing);
+}
+// soft yellow pulse under people who are hailing the taxi
+const hailGeo = new THREE.RingGeometry(0.55, 0.8, 28); hailGeo.rotateX(-Math.PI / 2);
+const hailMat = new THREE.MeshBasicMaterial({ color: 0xffc93c, transparent: true, opacity: 0.8, depthWrite: false });
+const hailRings = [];
+function hailRing(i) {
+  if (!hailRings[i]) { const m = new THREE.Mesh(hailGeo, hailMat); scene.add(m); hailRings[i] = m; }
+  return hailRings[i];
+}
+const taxiLocal = (x, z) => {
+  const dx = x - P.x, dz = z - P.z, c = Math.cos(P.h), s = Math.sin(P.h);
+  return [dx * c - dz * s, dx * s + dz * c];
+};
+const taxiWorld = (lx, lz) => {
+  const c = Math.cos(P.h), s = Math.sin(P.h);
+  return [P.x + lx * c + lz * s, P.z - lx * s + lz * c];
+};
+function distToTaxi(x, z) {
+  const [lx, lz] = taxiLocal(x, z);
+  return Math.hypot(Math.max(Math.abs(lx) - 0.95, 0), Math.max(Math.abs(lz) - 2.3, 0));
+}
+function pickDestination() {
+  for (let tries = 0; tries < 50; tries++) {
+    const bi = Math.floor(rnd() * NB), bj = Math.floor(rnd() * NB), k = Math.floor(rnd() * 4);
+    const tmpP = { lo: 0 };
+    const a = cornerPos(tmpP, bi, bj, k), b = cornerPos(tmpP, bi, bj, (k + 1) % 4), t = rr(0.2, 0.8);
+    const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
+    if (Math.hypot(x - P.x, z - P.z) < 110 && tries < 45) continue;
+    return { x, z, bi, bj, k: (k + 1) % 4 };
+  }
+}
+function startRide(p) {
+  fare.passenger = p; p.mode = 'ride'; p.mesh.visible = false;
+  taxi.userData.setVacant(false);
+  fare.dest = pickDestination();
+  destRing.position.set(fare.dest.x, 0.24, fare.dest.z);
+  destRing.visible = true;
+}
+function endRide() {
+  const p = fare.passenger, d = fare.dest;
+  // step out of the rear door on the side closest to the destination
+  const [lx] = taxiLocal(d.x, d.z), side = lx >= 0 ? 1 : -1;
+  const [ox, oz] = taxiWorld(side * 1.25, -0.5);
+  p.x = ox; p.z = oz; p.mesh.visible = true; p.fare = false;
+  p.mode = 'alight'; p.a = [ox, oz]; p.b = [d.x, d.z]; p.segLen = Math.hypot(d.x - ox, d.z - oz) || 0.01; p.t = 0;
+  p.bi = d.bi; p.bj = d.bj; p.k = d.k; p.dir = 1; p.lo = 0;
+  fare.passenger = null; fare.dest = null; fare.count++; fare.toast = 3;
+  destRing.visible = false;
+  taxi.userData.setVacant(true);
+  // keep the number of potential fares in the city steady
+  const others = peds.filter((q) => !q.fare && q.mode === 'walk' && q !== p);
+  if (others.length) pick(others).fare = true;
+}
+function updateFare(dt) {
+  clock += dt;
+  const speed = Math.hypot(P.vf, P.vl);
+  if (fare.dest) {
+    const u = destRing.userData, k = (clock * 1.3) % 1;
+    u.r1.scale.setScalar(0.85 + 0.3 * k); u.ringMat.opacity = 0.95 - 0.55 * k;
+    u.fillMat.opacity = 0.12 + 0.1 * Math.sin(clock * 4);
+    if (Math.hypot(fare.dest.x - P.x, fare.dest.z - P.z) < 5.5 && speed < 1) endRide();
+  }
+  fare.toast -= dt;
+  let n = 0;
+  const k = (clock * 1.6) % 1;
+  for (const p of peds) if (p.mode === 'hail' || p.mode === 'board') { const r = hailRing(n++); r.visible = true; r.position.set(p.x, 0.2, p.z); r.scale.setScalar(0.8 + k * 0.9); }
+  hailMat.opacity = 0.85 * (1 - k);
+  for (let i = n; i < hailRings.length; i++) hailRings[i].visible = false;
+}
+function hailUpdate(p, dt, speed) {
+  // returns true when the fare logic handled this pedestrian this frame
+  const vacant = taxi.userData.vacant && !fare.passenger;
+  if (p.mode === 'ride') return true;
+  if (p.mode === 'alight') {
+    p.t += (1.4 * dt) / p.segLen;
+    p.phase += 1.4 * dt * (Math.PI * 2 / 1.4);
+    if (p.t >= 1) { p.x = p.b[0]; p.z = p.b[1]; p.mode = 'walk'; pedTarget(p); }
+    else { p.x = p.a[0] + (p.b[0] - p.a[0]) * p.t; p.z = p.a[1] + (p.b[1] - p.a[1]) * p.t; p.h = Math.atan2(p.b[0] - p.a[0], p.b[1] - p.a[1]); }
+    place(p, 0.18, p.phase);
+    return true;
+  }
+  if (p.mode === 'board') {
+    if (!vacant || speed > 1.2) { p.mode = 'hail'; return false; }
+    const [lx] = taxiLocal(p.x, p.z), side = lx >= 0 ? 1 : -1;
+    const [tx, tz] = taxiWorld(side * 1.25, -0.5);
+    const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz);
+    if (d < 0.25) { startRide(p); return true; }
+    const st = Math.min(d, 1.7 * dt);
+    p.x += (dx / d) * st; p.z += (dz / d) * st; p.h = Math.atan2(dx, dz);
+    p.phase += 1.7 * dt * (Math.PI * 2 / 1.4);
+    place(p, 0.1, p.phase);
+    return true;
+  }
+  if (!p.fare || p.mode === 'cross') return false;
+  const dTaxi = distToTaxi(p.x, p.z);
+  if (p.mode === 'hail') {
+    if (!vacant || dTaxi > HAIL_RANGE + 8) { p.mode = 'walk'; pedTarget(p); return false; }
+    if (dTaxi <= PICKUP_DIST && speed < 1) { p.mode = 'board'; return true; }
+    p.h = Math.atan2(P.x - p.x, P.z - p.z);
+    p.dodge[0] = p.dodge[1] = 0;
+    p.mesh.position.set(p.x, 0.18, p.z); p.mesh.rotation.y = p.h;
+    p.mesh.userData.wave(clock + p.phase);
+    return true;
+  }
+  if (vacant && dTaxi < HAIL_RANGE && (p.mode === 'walk' || p.mode === 'wait')) { p.mode = 'hail'; return true; }
+  return false;
+}
+function place(p, y, phase) {
+  p.dodge[0] = p.dodge[1] = 0;
+  p.mesh.position.set(p.x, y, p.z); p.mesh.rotation.y = p.h; p.mesh.userData.animate(phase);
+}
+
 function updatePeds(dt) {
   const pv = Math.hypot(P.vf, P.vl);
   for (const p of peds) {
+    if (hailUpdate(p, dt, pv)) continue;
     let moving = false;
     if (p.mode === 'wait') {
       p.wait += dt;
@@ -694,6 +823,34 @@ function placeSun(cx, cz) {
   sun.position.set(sx + SUN_DIR.x * 150, SUN_DIR.y * 150, sz + SUN_DIR.z * 150);
 }
 
+// ---------- HUD: fare status + off-screen arrow ----------
+const hudStatus = document.getElementById('status'), arrow = document.getElementById('arrow'), arrowDist = arrow.querySelector('b');
+const _pv = new THREE.Vector3();
+function updateHud() {
+  let msg;
+  if (fare.toast > 0) msg = `Thanks! ${fare.count} fare${fare.count === 1 ? '' : 's'} done`;
+  else if (fare.dest) msg = `Drive to the marker · ${Math.round(Math.hypot(fare.dest.x - P.x, fare.dest.z - P.z))} m`;
+  else if (peds.some((p) => p.mode === 'hail' || p.mode === 'board')) msg = 'Someone is waving! Stop right next to them';
+  else msg = 'Free · look for people waving';
+  if (hudStatus.textContent !== msg) hudStatus.textContent = msg;
+  if (!fare.dest) { arrow.style.display = 'none'; return; }
+  _pv.set(fare.dest.x, 0.3, fare.dest.z).project(camera);
+  const inView = Math.abs(_pv.x) < 0.85 && _pv.y < 0.7 && _pv.y > -0.85 && _pv.z < 1;
+  if (inView) { arrow.style.display = 'none'; return; }
+  // direction on screen from the centre
+  let sx = _pv.x, sy = _pv.y;
+  if (_pv.z > 1) { sx = -sx; sy = -sy; }
+  const ang = Math.atan2(-sy * innerHeight, sx * innerWidth);
+  // where the ray from the screen centre leaves a safe rectangle (keeps clear of the HUD at the top)
+  const cx = innerWidth / 2, cy = innerHeight / 2, L = 48, R = innerWidth - 48, T = innerWidth < 700 ? 150 : 110, Bt = innerHeight - 60;
+  const c = Math.cos(ang), s = Math.sin(ang);
+  const t = Math.min(Math.abs(c) < 1e-6 ? 1e9 : ((c > 0 ? R : L) - cx) / c, Math.abs(s) < 1e-6 ? 1e9 : ((s > 0 ? Bt : T) - cy) / s);
+  arrow.style.display = 'grid';
+  arrow.style.transform = `translate(${cx + c * t - 30}px, ${cy + s * t - 30}px)`;
+  arrow.querySelector('i').style.transform = `rotate(${ang}rad)`;
+  arrowDist.textContent = Math.round(Math.hypot(fare.dest.x - P.x, fare.dest.z - P.z)) + ' m';
+}
+
 // ---------- hot reload / boot ----------
 let simTime = 0;
 function start(data) {
@@ -703,12 +860,14 @@ function start(data) {
   let last = performance.now(), first = true;
   const speedEl = document.getElementById('speed');
   function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now; simTime += dt;
+    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now; simTime += dt;
     updateLights(simTime);
     updatePlayer(dt);
     updateCars(dt);
     updatePeds(dt);
+    updateFare(dt);
     fx.update(dt, damaged);
+    updateHud();
     updateCamera(dt);
     renderer.render(scene, camera);
     speedEl.firstChild.nodeValue = Math.round(Math.abs(P.vf) * 3.6) + ' ';
@@ -717,5 +876,5 @@ function start(data) {
   }
   requestAnimationFrame(frame);
 }
-window.__game = { step(dt, n) { for (let k = 0; k < n; k++) { simTime += dt; updateLights(simTime); updatePlayer(dt); updateCars(dt); updatePeds(dt); fx.update(dt, damaged); updateCamera(dt); } }, taxiDmg, P, cars, peds, keys, camState, renderer, scene, camera };
+window.__game = { step(dt, n) { for (let k = 0; k < n; k++) { simTime += dt; updateLights(simTime); updatePlayer(dt); updateCars(dt); updatePeds(dt); updateFare(dt); fx.update(dt, damaged); updateCamera(dt); } }, fare, startRide, destRing, taxiDmg, P, cars, peds, keys, camState, renderer, scene, camera };
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});

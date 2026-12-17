@@ -338,6 +338,19 @@ export function createPedestrian({ shirt, pants, skin, hair } = {}) {
     body.position.y = Math.abs(Math.cos(phase)) * 0.035 - 0.02;
     body.rotation.y = s * 0.06;
   };
+  /** Hailing a taxi: right arm up, waving. t = time in seconds. */
+  g.userData.wave = (t) => {
+    legL.rotation.x = legR.rotation.x = 0; armL.rotation.x = armR.rotation.x = 0;
+    armL.rotation.z = 0;
+    // right arm stretched up and forward (towards the taxi), waving side to side:
+    // reads as a pointing arm from the top-down camera
+    armR.rotation.x = -2.1;
+    armR.rotation.z = -0.35 + Math.sin(t * 9) * 0.45;
+    body.position.y = -0.02 + Math.abs(Math.sin(t * 4.5)) * 0.03;
+    body.rotation.y = 0;
+  };
+  const baseAnimate = g.userData.animate;
+  g.userData.animate = (phase) => { armR.rotation.z = 0; armL.rotation.z = 0; baseAnimate(phase); };
   g.userData.animate(0);
   g.userData.radius = 0.4;
   g.userData.height = 1.78;

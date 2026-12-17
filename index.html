@@ -17,6 +17,12 @@ canvas{display:block}
 #title{font-weight:800;font-size:18px;line-height:1.1}
 #title small{display:block;font-weight:600;font-size:13px;opacity:.7}
 #speed{min-width:110px;text-align:right;font-weight:800;font-size:28px;line-height:1}
+#status{font-weight:800;font-size:15px;display:flex;align-items:center;max-width:46vw}
+#arrow{position:fixed;left:0;top:0;width:60px;height:60px;display:none;place-items:center;pointer-events:none;z-index:2}
+#arrow i{position:absolute;inset:0;border-radius:50%;background:#ff7a59;box-shadow:0 5px 0 rgba(44,49,66,.25)}
+#arrow i::after{content:"";position:absolute;right:-13px;top:50%;margin-top:-11px;border:11px solid transparent;border-left:16px solid #ff7a59;border-right:0}
+#arrow b{position:relative;color:#fff;font:800 13px Nunito,sans-serif}
+@media(max-width:700px){#hud{flex-wrap:wrap;right:16px}#title{display:none}#status{max-width:none;flex:1 1 100%;order:3}}
 #repair{pointer-events:auto;border:0;font:800 16px Nunito,sans-serif;color:#2c3142;cursor:pointer;min-height:44px}
 #repair:focus-visible{outline:3px solid #2c3142}
 #speed small{font-size:13px;font-weight:600;opacity:.7}
@@ -36,9 +42,11 @@ kbd{display:inline-block;background:#2c3142;color:#f4f1ea;border-radius:6px;padd
 <div id="hud">
   <div class="chip" id="title">Taxi test level<small>aesthetics prototype</small></div>
   <div class="chip" id="speed">0 <small>km/h</small></div>
+  <div class="chip" id="status">Free · look for people waving</div>
   <button class="chip" id="repair" title="Repair the taxi (R)">Repair</button>
 </div>
 <div class="chip" id="help">Drive with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> · <kbd>Space</kbd> handbrake · <kbd>R</kbd> repair · go fast to see more</div>
+<div id="arrow"><i></i><b>0 m</b></div>
 <div id="stick" aria-label="Drive joystick"><i></i></div>
 <script type="module" src="./game.js"></script>
 </body>
