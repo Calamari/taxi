@@ -868,11 +868,12 @@ export function createAtlanticHotel({ width = 38, depth = 30 } = {}) {
   // corner pavilions: steeper roofs with a verdigris cap and a gold finial
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const x = sx * pc[0], z = sz * pc[1], ph = 5.2;
+    for (const a of [-1, 1]) for (const b of [-1, 1]) urn(x + a * (PV / 2 + 0.2), z + b * (PV / 2 + 0.2), EH);
+    if (sx > 0 && sz > 0) continue; // the globe corner gets an attic instead (below)
     add(g, taperGeo(PV - 0.2, PV - 0.2, 3.6, 3.6, ph), mat(slate, true), x, EH, z);
     B(g, 4.0, 0.2, 4.0, trim, x, EH + ph, z);
     add(g, taperGeo(3.5, 3.5, 0.5, 0.5, 1.5), mat(copper, true), x, EH + ph + 0.2, z);
     C(g, 0.05, 0.08, 1.5, 5, gold, x, EH + ph + 1.6, z);
-    for (const a of [-1, 1]) for (const b of [-1, 1]) urn(x + a * (PV / 2 + 0.2), z + b * (PV / 2 + 0.2), EH);
   }
   // chimneys and skylights on the flat decks
   const chimney = (x, z, alongZ) => {
@@ -889,7 +890,7 @@ export function createAtlanticHotel({ width = 38, depth = 30 } = {}) {
     chimney(sx * 12.2, D / 2 - T / 2, true);
   }
 
-  // ---- centre attic with the globe carried by two figures ----
+  // ---- centre attic with flags; the globe carried by two figures sits on the front corner ----
   const AH = 3.0, ad = 3.0, az = zF - ad / 2, ay = EH + AH;
   B(g, CR + 0.2, AH, ad, wall, 0, EH, az);
   B(g, CR + 0.8, 0.25, ad + 0.6, trim, 0, ay - 0.25, az);
@@ -898,21 +899,31 @@ export function createAtlanticHotel({ width = 38, depth = 30 } = {}) {
     o.rotation.x = Math.PI / 2;
   }
   for (const x of [-CR / 2 + 0.1, CR / 2 - 0.1]) urn(x, zF - 0.3, ay);
-  B(g, 4.6, 0.7, 2.4, wall, 0, ay, az);
-  B(g, 5.0, 0.16, 2.8, trim, 0, ay + 0.7, az);
-  const gy = ay + 0.86, GR = 1.7, gc = gy + 2.3 + GR;          // globe centre height
-  C(g, 0.45, 0.7, 2.4, 8, P.stone, 0, gy, az);
-  add(g, new THREE.IcosahedronGeometry(GR, 2), mat(copper, true), 0, gc, az);
+  // corner attic (front, +X corner) carrying the globe
+  const gx = pc[0], gz = pc[1], cy = EH + AH;
+  B(g, PV + 0.2, AH, PV + 0.2, wall, gx, EH, gz);
+  B(g, PV + 0.8, 0.25, PV + 0.8, trim, gx, cy - 0.25, gz);
+  for (const o of [-1.9, 1.9]) {
+    add(g, cylGeo(0.62, 0.62, 0.1, 12), mat(P.glass), gx + o, EH + 1.45, gz + PV / 2 + 0.12).rotation.x = Math.PI / 2;
+    add(g, cylGeo(0.62, 0.62, 0.1, 12), mat(P.glass), gx + PV / 2 + 0.12, EH + 1.45, gz + o).rotation.z = Math.PI / 2;
+  }
+  for (const a of [-1, 1]) for (const b of [-1, 1]) urn(gx + a * (PV / 2 + 0.1), gz + b * (PV / 2 + 0.1), cy);
+  B(g, PV - 1.6, 0.12, PV - 1.6, deckC, gx, cy, gz);
+  B(g, 4.6, 0.7, 2.6, wall, gx, cy, gz);
+  B(g, 5.0, 0.16, 3.0, trim, gx, cy + 0.7, gz);
+  const gy = cy + 0.86, GR = 1.7, gc = gy + 2.3 + GR;          // globe centre height
+  C(g, 0.45, 0.7, 2.4, 8, P.stone, gx, gy, gz);
+  add(g, new THREE.IcosahedronGeometry(GR, 2), mat(copper, true), gx, gc, gz);
   const ringMat = mat(gold);
-  const eq = add(g, new THREE.TorusGeometry(GR + 0.04, 0.09, 5, 24), ringMat, 0, gc, az); eq.rotation.x = Math.PI / 2;
-  const mer = add(g, new THREE.TorusGeometry(GR + 0.04, 0.09, 5, 24), ringMat, 0, gc, az); mer.rotation.y = Math.PI / 2;
-  add(g, new THREE.TorusGeometry(GR + 0.04, 0.09, 5, 24), ringMat, 0, gc, az);
+  const eq = add(g, new THREE.TorusGeometry(GR + 0.04, 0.09, 5, 24), ringMat, gx, gc, gz); eq.rotation.x = Math.PI / 2;
+  const mer = add(g, new THREE.TorusGeometry(GR + 0.04, 0.09, 5, 24), ringMat, gx, gc, gz); mer.rotation.y = Math.PI / 2;
+  add(g, new THREE.TorusGeometry(GR + 0.04, 0.09, 5, 24), ringMat, gx, gc, gz);
   for (const sx of [-1, 1]) {                                   // the two caryatids
     const f = new THREE.Group();
     add(f, taperGeo(0.8, 0.6, 0.55, 0.45, 1.9), mat(P.stone, true), 0, 0, 0);
     add(f, new THREE.IcosahedronGeometry(0.3, 1), mat(P.stone, true), 0, 2.2, 0);
     const arm = B(f, 0.2, 1.5, 0.24, P.stone, -sx * 0.45, 1.5, 0); arm.rotation.z = sx * 0.55;
-    f.position.set(sx * 1.75, gy, az);
+    f.position.set(gx + sx * 1.75, gy, gz);
     g.add(f);
   }
   // flags on the attic
