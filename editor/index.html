@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Taxi level editor</title>
+<meta name="claude:search" content="A 2D map editor for a top-down taxi driving game, preloaded with a city map built from OpenStreetMap data around two lakes. Zoom and pan the map, draw or delete streets, paint building zones, parks and water, toggle traffic lights at junctions, place landmark buildings and outline regions with custom properties, then export the level as JSON. Flat warm colours like a stylised city map.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--ink:#2c3142;--paper:#f4f1ea;--line:#d9d2c3;--accent:#ffc93c;--coral:#e8735a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;font-family:Nunito,system-ui,sans-serif;color:var(--ink);background:#e9e4d8}
+#app{display:grid;grid-template-columns:252px 1fr 300px;grid-template-rows:52px 1fr 28px;height:100%}
+header{grid-column:1/4;display:flex;align-items:center;gap:10px;padding:0 12px;background:var(--ink);color:var(--paper)}
+header h1{font-size:17px;font-weight:800;margin:0 12px 0 0;white-space:nowrap}
+header h1 span{opacity:.6;font-weight:600}
+header button,header label.btn{font:700 13px Nunito,sans-serif;background:#3e4458;color:var(--paper);border:0;border-radius:9px;padding:7px 12px;cursor:pointer}
+header button:hover,header label.btn:hover{background:#4b5269}
+header button:disabled{opacity:.4;cursor:default}
+header .sp{flex:1}
+#levelname{font-weight:700;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+aside{background:var(--paper);overflow:auto;padding:10px 12px;border-right:1px solid var(--line)}
+aside.right{border-right:0;border-left:1px solid var(--line)}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;opacity:.6;margin:14px 0 6px}
+h2:first-child{margin-top:2px}
+.tools{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.tool{display:flex;align-items:center;gap:5px;font:700 12px Nunito,sans-serif;border:2px solid transparent;background:#fff;border-radius:10px;padding:7px 8px;cursor:pointer;color:var(--ink);text-align:left}
+.tool:hover{border-color:var(--line)}
+.tool.on{border-color:var(--ink);background:var(--accent)}
+.tool kbd{margin-left:auto}
+kbd{display:inline-block;background:var(--ink);color:var(--paper);border-radius:5px;padding:0 5px;font:800 11px Nunito,sans-serif}
+.opts{background:#fff;border-radius:10px;padding:8px 10px;margin-top:8px;font-size:13px}
+.opts:empty{display:none}
+.opts .hint{opacity:.7;font-size:12px;margin-top:6px;line-height:1.35}
+label.row{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:13px;cursor:pointer}
+.field{display:grid;grid-template-columns:86px 1fr;align-items:center;gap:6px;margin:6px 0;font-size:13px}
+.field>span{opacity:.75}
+input[type=text],input[type=number],select,textarea{font:600 13px Nunito,sans-serif;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:4px 6px;background:#fff;width:100%;min-width:0}
+textarea{font:12px ui-monospace,Menlo,monospace;height:130px;resize:vertical}
+textarea.bad{border-color:var(--coral);background:#fff3f0}
+input[type=range]{width:100%}
+.swatch{width:12px;height:12px;border-radius:3px;display:inline-block;flex:none}
+.legend{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;font-size:12px}
+.legend div{display:flex;align-items:center;gap:6px}
+.btnrow{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.btnrow button{font:700 12px Nunito,sans-serif;border:0;border-radius:8px;padding:6px 10px;cursor:pointer;background:#e4dccb;color:var(--ink)}
+.btnrow button.danger{background:var(--coral);color:#fff}
+.muted{opacity:.6;font-size:13px;line-height:1.4}
+#stage{position:relative;overflow:hidden;background:#cfe3c0}
+#stage canvas{position:absolute;inset:0;display:block;touch-action:none}
+#coords{position:absolute;left:10px;bottom:8px;background:rgba(244,241,234,.9);border-radius:8px;padding:3px 8px;font-size:12px;font-weight:700;pointer-events:none}
+#attrib{position:absolute;right:8px;bottom:6px;font-size:11px;background:rgba(244,241,234,.85);border-radius:6px;padding:2px 6px}
+#attrib a{color:inherit}
+#toast{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:var(--ink);color:var(--paper);border-radius:10px;padding:7px 14px;font-weight:700;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none}
+footer{grid-column:1/4;display:flex;gap:16px;align-items:center;padding:0 12px;background:var(--paper);border-top:1px solid var(--line);font-size:12px;font-weight:700}
+footer .sp{flex:1}
+#drop{position:fixed;inset:0;background:rgba(44,49,66,.6);color:#fff;display:none;place-items:center;font-size:26px;font-weight:800;z-index:9}
+.idline{font:12px ui-monospace,Menlo,monospace;opacity:.6}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Taxi level editor <span>· prototype</span></h1>
+    <span id="levelname"></span>
+    <span class="sp"></span>
+    <button id="undo" title="Undo (Ctrl+Z)">↶ Undo</button>
+    <button id="redo" title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
+    <label class="btn" title="Open a level JSON file">Open…<input id="file" type="file" accept=".json,application/json" hidden></label>
+    <button id="reload" title="Discard local edits and reload the bundled Hamburg level">Reset</button>
+    <button id="copy" title="Copy the level JSON to the clipboard">Copy JSON</button>
+    <button id="save" title="Download the level as JSON (Ctrl+S)">⬇ Export JSON</button>
+  </header>
+
+  <aside>
+    <h2>Tools</h2>
+    <div class="tools" id="tools"></div>
+    <div class="opts" id="toolopts"></div>
+
+    <h2>Layers</h2>
+    <div id="layers"></div>
+
+    <h2>Zone colours</h2>
+    <div class="legend" id="legend"></div>
+
+    <h2>View</h2>
+    <div class="muted">Scroll to zoom, drag empty space or hold <kbd>Space</kbd> / right mouse to pan. <kbd>F</kbd> fits the whole map. <kbd>Del</kbd> deletes the selection, <kbd>Esc</kbd> cancels.</div>
+  </aside>
+
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="coords"></div>
+    <div id="attrib">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, via Overture Maps</div>
+    <div id="toast"></div>
+  </div>
+
+  <aside class="right">
+    <h2>Inspector</h2>
+    <div id="inspector"></div>
+    <h2>Level</h2>
+    <div id="levelinfo"></div>
+  </aside>
+
+  <footer><span id="stats"></span><span class="sp"></span><span id="savestate"></span></footer>
+</div>
+<div id="drop">Drop a level JSON to open it</div>
+<script type="module" src="./editor.js"></script>
+</body>
+</html>
