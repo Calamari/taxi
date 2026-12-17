@@ -17,7 +17,7 @@ Then open http://localhost:8000.
 ## Controls
 
 - **W / ↑** accelerate, **S / ↓** brake and reverse, **A D / ← →** steer
-- **Space** handbrake, **R** or the Repair button repairs the taxi
+- **Space** handbrake, **R** or the Repair button repairs the taxi, **F** toggles the roof sign (lit = free)
 - On touch screens: drag the joystick circle (bottom right). Up/down is throttle and brake/reverse, left/right is steering, both analog; release and it springs back to zero.
 - The camera is close in when the taxi is stopped and zooms out the faster you drive.
 

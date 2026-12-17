@@ -256,11 +256,29 @@ function buildCar(color, type, taxi) {
       pg.rotateY(sx * Math.PI / 2);
       add(g, pg, chk, sx * (W / 2 + 0.006), y0 + 0.3, s.cabZ);
     }
-    // roof light box with TAXI lettering readable from above
-    B(g, 1.4, 0.1, 0.62, P.dark, 0, roofY, rz);
-    B(g, 1.3, 0.24, 0.52, emat(0xfff6dc, 0x99906c), 0, roofY + 0.06, rz);
-    const sign = textMat('TAXI', P.dark, 0xfff6dc, 256, 96, 'bold 84px Arial, Helvetica, sans-serif', 4);
-    flatPlane(g, 1.24, 0.465, sign, 0, roofY + 0.306, rz, true);
+    // roof sign: a small light box across the roof, TAXI on its front and back
+    // faces (for people on the street), slanted so a sliver shows from above
+    const sw = 1.0, sdB = 0.5, sdT = 0.12, sh = 0.32, base = roofY + 0.05;
+    B(g, sw + 0.1, 0.06, sdB + 0.08, P.dark, 0, roofY, rz); // mount
+    const glow = new THREE.MeshLambertMaterial({ color: 0xfff1c9, emissive: 0x010101 });
+    add(g, taperGeo(sw, sdB, sw - 0.06, sdT, sh), glow, 0, base, rz);
+    const tex = textMat('TAXI', P.dark, 0xfff6dc, 256, 96, 'bold 84px Arial, Helvetica, sans-serif', 4).map;
+    const face = new THREE.MeshLambertMaterial({ map: tex, emissiveMap: tex, emissive: 0x000000 });
+    const off = (sdB - sdT) / 2, tilt = Math.atan2(off, sh), fl = Math.hypot(off, sh);
+    for (const side of [1, -1]) {
+      const pg = new THREE.PlaneGeometry(sw - 0.08, fl * 0.92);
+      pg.rotateX(-tilt);
+      if (side < 0) pg.rotateY(Math.PI);
+      add(g, pg, face, 0, base + sh / 2, rz + side * ((sdB + sdT) / 4 + 0.008));
+    }
+    g.userData.setVacant = (on) => {
+      g.userData.vacant = on;
+      glow.color.setHex(on ? 0xfff1c9 : 0xd8d2c2);
+      glow.emissive.setHex(on ? 0xffd27a : 0x010101);
+      glow.emissiveIntensity = on ? 0.85 : 1;
+      face.emissive.setHex(on ? 0xffe2a0 : 0x000000);
+    };
+    g.userData.setVacant(true);
   }
   _share = false;
 

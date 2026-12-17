@@ -437,7 +437,7 @@ const P = { x: B * 1.5, z: B * 2 + LANE, h: Math.PI / 2, vf: 0, vl: 0, steer: 0 
 const keys = {};
 const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'hand' };
 let touched = false;
-addEventListener('keydown', (e) => { if (e.code === 'KeyR') repairTaxi(); const k = KEYMAP[e.code]; if (k) { keys[k] = true; e.preventDefault(); hideHelp(); } });
+addEventListener('keydown', (e) => { if (e.code === 'KeyR') repairTaxi(); if (e.code === 'KeyF') taxi.userData.setVacant(!taxi.userData.vacant); const k = KEYMAP[e.code]; if (k) { keys[k] = true; e.preventDefault(); hideHelp(); } });
 addEventListener('keyup', (e) => { const k = KEYMAP[e.code]; if (k) keys[k] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 // analog joystick (touch / mouse): x = steer, y = throttle, both -1..1
@@ -666,6 +666,7 @@ function updatePeds(dt) {
 const camState = { x: P.x, z: P.z, H: 24 };
 const H_MIN = 24, H_MAX = 135;
 function updateCamera(dt) {
+  if (camState.lock === 'manual') return;
   if (camState.lock) { camera.position.set(camState.x, camState.H, camState.z); camera.lookAt(camState.x, 0, camState.z); placeSun(camState.x, camState.z); return; }
   const speed = Math.abs(P.vf);
   const f = Math.min(1, speed / MAXV);
