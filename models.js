@@ -723,21 +723,22 @@ export function createTrafficLight({ armLength = 4 } = {}) {
   C(g, 0.2, 0.24, 0.5, 8, P.dark, 0, 0, 0);
   C(g, 0.1, 0.12, 5.4, 8, pole, 0, 0, 0);
   B(g, armLength + 0.1, 0.14, 0.14, pole, -armLength / 2, 5.18, 0);
-  // signal head hanging at the arm end, lamps facing +Z
-  const hx = -armLength;
-  B(g, 0.46, 1.25, 0.36, P.dark, hx, 3.9, 0);
-  B(g, 0.6, 1.4, 0.05, 0x1d2028, hx, 3.83, -0.19);
+  // horizontal signal head hanging under the arm end, lamps facing +Z (toward
+  // oncoming traffic), tilted back a little so the lit lamp still reads from above
+  const hx = -armLength + 0.7;
+  const head = new THREE.Group();
+  head.position.set(hx, 4.75, 0);
+  head.rotation.x = -0.6;
+  g.add(head);
+  B(g, 0.08, 0.32, 0.08, pole, hx, 4.86, 0); // hanger
+  B(head, 1.36, 0.5, 0.38, P.dark, 0, -0.25, 0);
+  B(head, 1.5, 0.64, 0.05, 0x1d2028, 0, -0.32, -0.21); // backplate
   const mats = {};
-  const lampG = geo('tlLamp', () => { const c = new THREE.CylinderGeometry(0.15, 0.15, 0.08, 12); c.rotateX(Math.PI / 2); return c; });
-  const discG = geo('tlDisc', () => new THREE.CylinderGeometry(0.36, 0.36, 0.08, 16));
-  // top plate: mirrored signal readable from straight above
-  const pcx = hx + 0.55;
-  B(g, 2.6, 0.1, 0.98, P.dark, pcx, 5.3, 0);
+  const lampG = geo('tlBulb', () => { const c = new THREE.SphereGeometry(0.2, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2); c.rotateX(Math.PI / 2); return c; });
   ['red', 'yellow', 'green'].forEach((k, i) => {
     const m = mats[k] = new THREE.MeshLambertMaterial({ color: LAMP[k][1], emissive: 0x000000 });
-    add(g, lampG, m, hx, 4.9 - i * 0.375, 0.2);
-    B(g, 0.36, 0.04, 0.16, P.dark, hx, 5.07 - i * 0.375, 0.24); // visor
-    add(g, discG, m, pcx - 0.8 + i * 0.8, 5.43, 0);
+    add(head, lampG, m, -0.42 + i * 0.42, 0, 0.19);
+    B(head, 0.34, 0.03, 0.1, P.dark, -0.42 + i * 0.42, 0.2, 0.22); // short visor
   });
   _share = false;
   g.userData.state = null;
