@@ -17,7 +17,7 @@ Then open http://localhost:8000.
 ## Controls
 
 - **W / ↑** accelerate, **S / ↓** brake and reverse, **A D / ← →** steer
-- **Space** handbrake
+- **Space** handbrake, **R** or the Repair button repairs the taxi
 - On touch screens: drag the joystick circle (bottom right). Up/down is throttle and brake/reverse, left/right is steering, both analog; release and it springs back to zero.
 - The camera is close in when the taxi is stopped and zooms out the faster you drive.
 
@@ -25,6 +25,7 @@ Then open http://localhost:8000.
 
 - `index.html` – page, HUD, importmap (`three` → `./lib/three.module.js`)
 - `game.js` – city layout, road graph, traffic lights, AI cars, pedestrians, taxi physics, camera
+- `damage.js` – crash damage: dents the car body where it was hit, debris, smoke, and handling penalties (see the `damage-prototype` branch for the research write-up)
 - `models.js` – all procedural models (cars, taxi, pedestrians, houses, hotel, traffic lights, lamps, trees, parking lot, park)
 - `models-preview.html` – model gallery (`?view=overview|vehicles|people|hotel|houses|lots|street|signals|roofs|taxi`)
 - `tools/` – headless Chrome scripts (puppeteer-core) used for screenshots and a simulation check

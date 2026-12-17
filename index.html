@@ -17,6 +17,8 @@ canvas{display:block}
 #title{font-weight:800;font-size:18px;line-height:1.1}
 #title small{display:block;font-weight:600;font-size:13px;opacity:.7}
 #speed{min-width:110px;text-align:right;font-weight:800;font-size:28px;line-height:1}
+#repair{pointer-events:auto;border:0;font:800 16px Nunito,sans-serif;color:#2c3142;cursor:pointer;min-height:44px}
+#repair:focus-visible{outline:3px solid #2c3142}
 #speed small{font-size:13px;font-weight:600;opacity:.7}
 #help{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);font-weight:600;font-size:14px;transition:opacity .8s}
 kbd{display:inline-block;background:#2c3142;color:#f4f1ea;border-radius:6px;padding:1px 7px;font:800 12px Nunito,sans-serif;margin:0 1px}
@@ -34,8 +36,9 @@ kbd{display:inline-block;background:#2c3142;color:#f4f1ea;border-radius:6px;padd
 <div id="hud">
   <div class="chip" id="title">Taxi test level<small>aesthetics prototype</small></div>
   <div class="chip" id="speed">0 <small>km/h</small></div>
+  <button class="chip" id="repair" title="Repair the taxi (R)">Repair</button>
 </div>
-<div class="chip" id="help">Drive with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> · <kbd>Space</kbd> handbrake · go fast to see more</div>
+<div class="chip" id="help">Drive with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> · <kbd>Space</kbd> handbrake · <kbd>R</kbd> repair · go fast to see more</div>
 <div id="stick" aria-label="Drive joystick"><i></i></div>
 <script type="module" src="./game.js"></script>
 </body>

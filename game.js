@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from './lib/BufferGeometryUtils.js';
 import * as M from './models.js';
+import { makeDamageable, DamageFX } from './damage.js';
 
 // ---------- constants ----------
 const B = 60;            // block pitch (road center to road center)
@@ -423,11 +424,20 @@ function pedStartCross(p) {
 // ---------- player ----------
 const taxi = M.createTaxi();
 scene.add(taxi);
+// ---------- crash damage ----------
+const fx = new DamageFX(scene);
+const taxiDmg = makeDamageable(taxi, { fx, seed: 7 });
+taxi.userData.vel = new THREE.Vector3();
+const damaged = new Set([taxiDmg]);
+const hits = [];   // collected during collision, applied once transforms are current
+function repairTaxi() { taxiDmg.repair(); }
+document.getElementById('repair').addEventListener('click', repairTaxi);
+
 const P = { x: B * 1.5, z: B * 2 + LANE, h: Math.PI / 2, vf: 0, vl: 0, steer: 0 };
 const keys = {};
 const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'hand' };
 let touched = false;
-addEventListener('keydown', (e) => { const k = KEYMAP[e.code]; if (k) { keys[k] = true; e.preventDefault(); hideHelp(); } });
+addEventListener('keydown', (e) => { if (e.code === 'KeyR') repairTaxi(); const k = KEYMAP[e.code]; if (k) { keys[k] = true; e.preventDefault(); hideHelp(); } });
 addEventListener('keyup', (e) => { const k = KEYMAP[e.code]; if (k) keys[k] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 // analog joystick (touch / mouse): x = steer, y = throttle, both -1..1
@@ -465,10 +475,12 @@ function updatePlayer(dt) {
   const hand = keys.hand;
   // throttle -1..1 and steer -1..1 from keys or the analog stick
   const thr = Math.max(-1, Math.min(1, (keys.up ? 1 : 0) - (keys.down ? 1 : 0) + stick.y));
-  const steerIn = Math.max(-1, Math.min(1, (keys.left ? 1 : 0) - (keys.right ? 1 : 0) - stick.x));
+  const hd = taxiDmg.handling();
+  const steerIn = Math.max(-1, Math.min(1, (keys.left ? 1 : 0) - (keys.right ? 1 : 0) - stick.x + hd.steerPull));
+  const VMAX = MAXV * hd.topSpeed;
   const up = thr > 0, down = thr < 0, amt = Math.abs(thr);
   P.steer += (steerIn - P.steer) * Math.min(1, dt * 8);
-  if (up) { const top = MAXV * amt; P.vf += (P.vf < 0 ? 22 * amt : P.vf > top ? -(2 + P.vf * 0.25) : 13 * amt * (1 - P.vf / (MAXV + 4))) * dt; }
+  if (up) { const top = VMAX * amt; P.vf += (P.vf < 0 ? 22 * amt : P.vf > top ? -(2 + P.vf * 0.25) : 13 * hd.accel * amt * (1 - P.vf / (VMAX + 4))) * dt; }
   else if (down) P.vf -= (P.vf > 0.5 ? 24 : 7) * amt * dt;
   else P.vf -= Math.sign(P.vf) * Math.min(Math.abs(P.vf), (2 + Math.abs(P.vf) * 0.25) * dt);
   if (hand) P.vf -= Math.sign(P.vf) * Math.min(Math.abs(P.vf), 9 * dt);
@@ -482,21 +494,41 @@ function updatePlayer(dt) {
   const nfx = Math.sin(P.h), nfz = Math.cos(P.h);
   P.vf = vx * nfx + vz * nfz;
   P.vl = vx * -nfz + vz * nfx;
-  P.vl *= Math.exp(-dt * (hand ? 1.2 : 7));
+  P.vl *= Math.exp(-dt * (hand ? 1.2 : 7 * hd.grip));
   vx = nfx * P.vf - nfz * P.vl; vz = nfz * P.vf + nfx * P.vl;
   P.x += vx * dt; P.z += vz * dt;
   collidePlayer();
   taxi.position.set(P.x, 0.02, P.z);
   taxi.rotation.y = P.h;
+  taxi.userData.vel.set(vx, 0, vz);
+  applyHits();
   taxi.userData.setBrake?.(down && P.vf > 0.5 || hand);
 }
-function pushPlayer(nx, nz, depth) {
+function pushPlayer(nx, nz, depth, cx, cz, other = null) {
   P.x += nx * depth; P.z += nz * depth;
   const fx = Math.sin(P.h), fz = Math.cos(P.h);
   let vx = fx * P.vf - fz * P.vl, vz = fz * P.vf + fx * P.vl;
   const vn = vx * nx + vz * nz;
+  // closing speed along the contact normal (relative to the other car if any)
+  let close = -vn;
+  if (other) close += Math.sin(other.h) * other.v * nx + Math.cos(other.h) * other.v * nz;
+  if (close > 2 && !hits.some((h) => h.other === other)) hits.push({ x: cx - nx * CAR_R, z: cz - nz * CAR_R, nx, nz, speed: close, other });
   if (vn < 0) { vx -= nx * vn * 1.35; vz -= nz * vn * 1.35; vx *= 0.8; vz *= 0.8; }
   P.vf = vx * fx + vz * fz; P.vl = vx * -fz + vz * fx;
+}
+const _pt = new THREE.Vector3(), _n = new THREE.Vector3();
+function applyHits() {
+  for (const h of hits) {
+    _pt.set(h.x, 0.6, h.z);
+    taxiDmg.impactWorld(_pt, _n.set(h.nx, 0, h.nz), h.speed);
+    if (h.other) {
+      const c = h.other;
+      if (!c.dmg) { c.dmg = makeDamageable(c.mesh, { fx, seed: cars.indexOf(c) + 11 }); c.mesh.userData.vel = new THREE.Vector3(); damaged.add(c.dmg); }
+      c.dmg.impactWorld(_pt, _n.set(-h.nx, 0, -h.nz), h.speed);
+      c.v *= 0.3; c.dazed = Math.min(3, 0.6 + h.speed * 0.12); // stops for a moment after a crash
+    }
+  }
+  hits.length = 0;
 }
 function circles(x, z, h, len) {
   const fx = Math.sin(h), fz = Math.cos(h), o = len / 2 - 1;
@@ -512,19 +544,19 @@ function collidePlayer() {
         if (d >= CAR_R) continue;
         if (d < 1e-4) { // center inside box: push out along smallest axis
           const pen = [[cx - b.x0, -1, 0], [b.x1 - cx, 1, 0], [cz - b.z0, 0, -1], [b.z1 - cz, 0, 1]].sort((a, c) => a[0] - c[0])[0];
-          pushPlayer(pen[1], pen[2], pen[0] + CAR_R); continue;
+          pushPlayer(pen[1], pen[2], pen[0] + CAR_R, cx, cz); continue;
         }
-        pushPlayer(dx / d, dz / d, CAR_R - d);
+        pushPlayer(dx / d, dz / d, CAR_R - d, cx, cz);
       }
       for (const p of posts) {
         const dx = cx - p.x, dz = cz - p.z, d = Math.hypot(dx, dz), r = CAR_R + p.r;
-        if (d < r && d > 1e-4) pushPlayer(dx / d, dz / d, r - d);
+        if (d < r && d > 1e-4) pushPlayer(dx / d, dz / d, r - d, cx, cz);
       }
       for (const c of cars) {
         if (Math.abs(c.x - P.x) > 8 || Math.abs(c.z - P.z) > 8) continue;
         for (const [ox, oz] of circles(c.x, c.z, c.h, c.len)) {
           const dx = cx - ox, dz = cz - oz, d = Math.hypot(dx, dz), r = CAR_R * 2;
-          if (d < r && d > 1e-4) pushPlayer(dx / d, dz / d, (r - d) * 0.5);
+          if (d < r && d > 1e-4) pushPlayer(dx / d, dz / d, (r - d) * 0.5, cx, cz, c);
         }
       }
     }
@@ -539,7 +571,9 @@ const tmp = {};
 function updateCars(dt) {
   for (const c of cars) {
     const fx = Math.sin(c.h), fz = Math.cos(c.h);
-    let target = c.leg.kind === 'turn' ? (c.leg.from[0] === c.leg.d[0] && c.leg.from[1] === c.leg.d[1] ? c.cruise : 6) : c.cruise;
+    const cruise = c.dmg ? c.cruise * c.dmg.handling().topSpeed : c.cruise;
+    let target = c.leg.kind === 'turn' ? (c.leg.from[0] === c.leg.d[0] && c.leg.from[1] === c.leg.d[1] ? cruise : 6) : cruise;
+    if (c.dazed > 0) { c.dazed -= dt; target = 0; }
     const rem = c.leg.total - c.s;
     if (c.leg.kind === 'straight') {
       const turning = !(c.next[0] === c.leg.d[0] && c.next[1] === c.leg.d[1]);
@@ -673,6 +707,7 @@ function start(data) {
     updatePlayer(dt);
     updateCars(dt);
     updatePeds(dt);
+    fx.update(dt, damaged);
     updateCamera(dt);
     renderer.render(scene, camera);
     speedEl.firstChild.nodeValue = Math.round(Math.abs(P.vf) * 3.6) + ' ';
@@ -681,5 +716,5 @@ function start(data) {
   }
   requestAnimationFrame(frame);
 }
-window.__game = { step(dt, n) { for (let k = 0; k < n; k++) { simTime += dt; updateLights(simTime); updatePlayer(dt); updateCars(dt); updatePeds(dt); updateCamera(dt); } }, P, cars, peds, keys, camState, renderer, scene, camera };
+window.__game = { step(dt, n) { for (let k = 0; k < n; k++) { simTime += dt; updateLights(simTime); updatePlayer(dt); updateCars(dt); updatePeds(dt); fx.update(dt, damaged); updateCamera(dt); } }, taxiDmg, P, cars, peds, keys, camState, renderer, scene, camera };
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
