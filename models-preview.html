@@ -93,11 +93,12 @@ put(M.createPark({}), 25, -40);
 put(M.createParkingLot({ width: 30, depth: 26 }), 68, -48);
 put(M.createPark({ width: 30, depth: 24 }), 104, -48);
 put(M.createHotel({ width: 26, depth: 20 }), 104, -15);
+put(M.createAtlanticHotel({}), -150, -40);
 
 // ---- camera views ----
 const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 1, 1000);
 const VIEWS = {
-  overview: [0, 0, 265, 12], vehicles: [-32, 47, 40, 3], people: [-36, 59, 26, 4], hotel: [-78, -36, 125, 10],
+  overview: [0, 0, 265, 12], vehicles: [-32, 47, 40, 3], people: [-36, 59, 26, 4], hotel: [-78, -36, 125, 10], atlantic: [-150, -38, 95, 8], atlanticFront: [-150, -22, 50, 62],
   houses: [-8, 20, 150, 8], lots: [0, -40, 150, 6], street: [50, 50, 60, 5], signals: [-76, 52, 45, 4], roofs: [-70, 20, 70, 5], taxi: [-48, 44.5, 16, 2],
 };
 const names = Object.keys(VIEWS);
@@ -120,7 +121,7 @@ window.__tris = {
   sedan: tris(M.createCar({ type: 'sedan' })), hatch: tris(M.createCar({ type: 'hatch' })), van: tris(M.createCar({ type: 'van' })), pickup: tris(M.createCar({ type: 'pickup' })),
   taxi: tris(M.createTaxi()), ped: tris(M.createPedestrian()), house1: tris(M.createHouse({ floors: 1, seed: 1 })), house2: tris(M.createHouse({ floors: 2, seed: 3, width: 12, depth: 10 })),
   apt3: tris(M.createHouse({ floors: 3, seed: 6, width: 14, depth: 12 })), apt4: tris(M.createHouse({ floors: 4, seed: 7, width: 12, depth: 14 })),
-  hotel: tris(M.createHotel({})), light: tris(M.createTrafficLight()), lamp: tris(M.createStreetLamp()), tree: [1, 2, 3, 4, 5, 6].map((s) => tris(M.createTree({ seed: s }))),
+  hotel: tris(M.createHotel({})), atlantic: tris(M.createAtlanticHotel({})), light: tris(M.createTrafficLight()), lamp: tris(M.createStreetLamp()), tree: [1, 2, 3, 4, 5, 6].map((s) => tris(M.createTree({ seed: s }))),
   lot: tris(M.createParkingLot({})), park: tris(M.createPark({})),
 };
 window.__ready = true;

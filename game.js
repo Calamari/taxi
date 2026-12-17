@@ -137,6 +137,7 @@ const HOUSE_COLORS = [0xe8735a, 0x4fb3bf, 0xf2b84b, 0x3e4a6b, 0xf4f1ea, 0x8e86c9
 const ROOF_COLORS = [0x3e4a6b, 0xd9534f, 0x5b6275, 0xb5573f, 0x8e86c9, 0x4a7a8c];
 const BLOCK_KIND = {};
 BLOCK_KIND['1,1'] = 'hotel';
+BLOCK_KIND['2,2'] = 'atlantic';
 BLOCK_KIND['2,1'] = 'lot';
 BLOCK_KIND['0,3'] = 'park';
 BLOCK_KIND['3,2'] = 'apartments';
@@ -202,6 +203,18 @@ for (let j = 0; j < NB; j++) for (let i = 0; i < NB; i++) {
     boxes.push({ x0: cx - 15, x1: cx + 15, z0: cz - 16, z1: cz + 6 });
     flat(12, 12, COL.paving, cx, 0.215, cz + 15);
     for (const s of [-1, 1]) { addTree(cx + s * 13, cz + 12); addTree(cx + s * 18.5, cz + 17, 0.8); }
+    continue;
+  }
+  if (kind === 'atlantic') {
+    // Hotel Atlantic: fills most of the block, entrance and forecourt on the south side
+    const aw = 38, ad = 30, az = cz - 4;
+    const h = M.createAtlanticHotel({ width: aw, depth: ad });
+    h.position.set(cx, 0.2, az); statics.add(h);
+    boxes.push({ x0: cx - aw / 2 - 0.3, x1: cx + aw / 2 + 0.3, z0: az - ad / 2 - 0.3, z1: az + ad / 2 + 0.3 });
+    boxes.push({ x0: cx - 5.5, x1: cx + 5.5, z0: az + ad / 2, z1: az + ad / 2 + 0.9 });
+    for (const [px, pz, pr] of h.userData.posts) posts.push({ x: cx + px, z: az + pz, r: pr });
+    flat(24, 10, COL.paving, cx, 0.215, cz + 16);
+    for (const s of [-1, 1]) { addTree(cx + s * 16, cz + 15.5); addTree(cx + s * 19, cz + 19, 0.8); }
     continue;
   }
   const tall = kind === 'apartments';
