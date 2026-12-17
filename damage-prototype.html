@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Crash damage prototype</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#474c5c;font-family:Nunito,system-ui,sans-serif;color:#2c3142}
+canvas{display:block;touch-action:none}
+#ui{position:fixed;left:12px;top:12px;right:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;pointer-events:none}
+.chip{background:#f4f1ea;border-radius:14px;padding:8px 14px;box-shadow:0 5px 0 rgba(20,22,30,.3);font-weight:700;font-size:14px;pointer-events:auto}
+button.chip{border:0;font:inherit;font-weight:800;color:inherit;cursor:pointer}
+button.chip:active{transform:translateY(3px);box-shadow:0 2px 0 rgba(20,22,30,.3)}
+#speed{vertical-align:middle;width:120px}
+#stats{position:fixed;left:12px;bottom:12px;font-size:12px;font-weight:600;white-space:pre;pointer-events:none}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
+</head>
+<body>
+<div id="ui">
+  <div class="chip">Click / tap a car to hit it</div>
+  <label class="chip">Impact <input id="speed" type="range" min="10" max="80" value="45"> <span id="speedv">45</span> km/h</label>
+  <button class="chip" id="auto">Auto crash</button>
+  <button class="chip" id="repair">Repair</button>
+  <button class="chip" id="zoom">Zoom</button>
+</div>
+<div class="chip" id="stats"></div>
+<script type="module">
+import * as THREE from 'three';
+import * as M from './models.js';
+import { makeDamageable, DamageFX } from './damage.js';
+
+const q = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x474c5c);
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 1, 600);
+camera.up.set(0, 0, -1);
+const HEIGHTS = [24, 13, 60];
+const cam = { H: +q.get('h') || HEIGHTS[0], x: +q.get('x') || 0, z: +q.get('z') || -0.5, hi: 0 };
+function placeCamera() { camera.position.set(cam.x, cam.H, cam.z); camera.lookAt(cam.x, 0, cam.z); }
+placeCamera();
+
+// same lighting as game.js
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb8b0a0, 1.25));
+const sun = new THREE.DirectionalLight(0xfff4e0, 2.3);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.radius = 4;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.03;
+Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 400 });
+sun.position.copy(new THREE.Vector3(-0.55, 1, -0.38).normalize().multiplyScalar(150));
+scene.add(sun, sun.target);
+
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+// ---------- stage: asphalt, lane paint, a wall to crash into ----------
+const flat = (w, h, d, color, x, y, z, cast = false) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M.mat(color));
+  m.position.set(x, y + h / 2, z); m.receiveShadow = true; m.castShadow = cast; scene.add(m); return m;
+};
+flat(300, 0.2, 300, M.PALETTE.asphalt, 0, -0.2, 0);
+for (let x = -9; x <= 9; x += 3.6) flat(0.14, 0.01, 5.6, M.PALETTE.paint, x, 0, 2.2);
+const WALL = { x0: -11.5, x1: 11.5, z0: -7.4, z1: -6.2 };
+flat(WALL.x1 - WALL.x0, 0.9, WALL.z1 - WALL.z0, M.PALETTE.stone, 0, 0, (WALL.z0 + WALL.z1) / 2, true);
+flat(WALL.x1 - WALL.x0 + 0.2, 0.12, WALL.z1 - WALL.z0 + 0.2, M.PALETTE.white, 0, 0.9, (WALL.z0 + WALL.z1) / 2, true);
+
+// ---------- cars ----------
+const fx = new DamageFX(scene);
+const defs = [
+  ['taxi'], ['sedan', M.CAR_COLORS[1]], ['hatch', M.CAR_COLORS[5]], ['van', M.CAR_COLORS[3]], ['pickup', M.CAR_COLORS[2]],
+];
+const cars = defs.map(([type, color], i) => {
+  const mesh = type === 'taxi' ? M.createTaxi() : M.createCar({ type, color });
+  const home = { x: -7.2 + i * 3.6, z: 2.2, h: Math.PI };
+  const c = { mesh, home, x: home.x, z: home.z, h: home.h, vx: 0, vz: 0, w: 0, drive: 0, len: mesh.userData.length };
+  mesh.userData.vel = new THREE.Vector3();
+  mesh.position.set(c.x, 0.02, c.z); mesh.rotation.y = c.h;
+  scene.add(mesh);
+  // In the game this would be called lazily on a car's first crash.
+  c.dmg = makeDamageable(mesh, { fx, seed: 11 + i * 7 });
+  return c;
+});
+const ctrls = cars.map((c) => c.dmg);
+
+// ---------- click / tap: impact at that point, pushing towards the car centre ----------
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+const speedEl = document.getElementById('speed');
+speedEl.oninput = () => (document.getElementById('speedv').textContent = speedEl.value);
+function hitAt(clientX, clientY, kmh) {
+  ndc.set((clientX / innerWidth) * 2 - 1, -(clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(ctrls.flatMap((c) => c.meshes), false)[0];
+  if (!hit) return null;
+  const car = hit.object.userData.car, dmg = car.userData.damage;
+  // towards the centre, in car-local space
+  const p = car.worldToLocal(hit.point.clone());
+  const d = new THREE.Vector3(-p.x, 0, -p.z);
+  if (d.lengthSq() < 0.01) d.set(0, 0, -1);
+  d.normalize();
+  // A crash always starts at the outline: slide the click out to the footprint edge along -d.
+  const hw = car.userData.width / 2, hl = car.userData.length / 2;
+  const t = Math.min(d.x ? (hw - Math.abs(p.x)) / Math.abs(d.x) : 1e9, d.z ? (hl - Math.abs(p.z)) / Math.abs(d.z) : 1e9);
+  p.addScaledVector(d, -Math.max(0, t));
+  p.y = 0.6;
+  const world = car.localToWorld(p.clone()), n = d.clone().applyQuaternion(car.quaternion);
+  const zone = dmg.impactWorld(world, n, kmh / 3.6);
+  return { zone, ms: dmg.lastMs };
+}
+renderer.domElement.addEventListener('pointerdown', (e) => { hitAt(e.clientX, e.clientY, +speedEl.value); });
+
+// ---------- auto crash: same collision model as game.js (3 circles per car) ----------
+const CAR_R = 1.0;
+function circles(c) {
+  const fx_ = Math.sin(c.h), fz = Math.cos(c.h), o = c.len / 2 - 1;
+  return [[c.x - fx_ * o, c.z - fz * o], [c.x, c.z], [c.x + fx_ * o, c.z + fz * o]];
+}
+const _p = new THREE.Vector3(), _n = new THREE.Vector3();
+function damage(c, px, pz, nx, nz, speed) {
+  c.mesh.position.set(c.x, 0.02, c.z); c.mesh.rotation.y = c.h; c.mesh.userData.vel.set(c.vx, 0, c.vz);
+  c.dmg.impactWorld(_p.set(px, 0.6, pz), _n.set(nx, 0, nz), speed);
+}
+function stepCrash(dt) {
+  for (const c of cars) {
+    const fx_ = Math.sin(c.h), fz = Math.cos(c.h);
+    if (c.drive) { // accelerate along the heading until the first hit
+      const v = c.vx * fx_ + c.vz * fz, dv = Math.sign(c.drive - v) * Math.min(Math.abs(c.drive - v), 14 * dt);
+      c.vx += fx_ * dv; c.vz += fz * dv;
+    } else {
+      const sp = Math.hypot(c.vx, c.vz), k = sp > 0 ? Math.max(0, sp - 9 * dt) / sp : 0;
+      c.vx *= k; c.vz *= k; c.w *= Math.exp(-dt * 3.5);
+    }
+    c.x += c.vx * dt; c.z += c.vz * dt; c.h += c.w * dt;
+  }
+  for (const c of cars) {
+    for (const [cx, cz] of circles(c)) {
+      // wall (AABB), as collidePlayer() does for buildings
+      const qx = Math.max(WALL.x0, Math.min(cx, WALL.x1)), qz = Math.max(WALL.z0, Math.min(cz, WALL.z1));
+      const dx = cx - qx, dz = cz - qz, d = Math.hypot(dx, dz);
+      if (d < CAR_R && d > 1e-4) {
+        const nx = dx / d, nz = dz / d, vn = c.vx * nx + c.vz * nz;
+        c.x += nx * (CAR_R - d); c.z += nz * (CAR_R - d);
+        if (vn < 0) {
+          // contact point on the car = circle centre pushed back along the normal
+          if (vn < -2) damage(c, cx - nx * CAR_R, cz - nz * CAR_R, nx, nz, -vn);
+          c.w += ((cx - c.x) * nz - (cz - c.z) * nx) * vn * 0.25;
+          c.vx -= nx * vn * 1.3; c.vz -= nz * vn * 1.3; c.vx *= 0.8; c.vz *= 0.8; c.drive = 0;
+        }
+      }
+      for (const o of cars) {
+        if (o === c || Math.abs(o.x - c.x) > 8 || Math.abs(o.z - c.z) > 8) continue;
+        for (const [ox, oz] of circles(o)) {
+          const dx = cx - ox, dz = cz - oz, d = Math.hypot(dx, dz), r = CAR_R * 2;
+          if (d >= r || d < 1e-4) continue;
+          const nx = dx / d, nz = dz / d, pen = (r - d) / 2;
+          c.x += nx * pen; c.z += nz * pen; o.x -= nx * pen; o.z -= nz * pen;
+          const vn = (c.vx - o.vx) * nx + (c.vz - o.vz) * nz;
+          if (vn >= 0) continue;
+          const mx = (cx + ox) / 2, mz = (cz + oz) / 2;
+          if (vn < -2) { damage(c, mx, mz, nx, nz, -vn); damage(o, mx, mz, -nx, -nz, -vn); }
+          const j = -vn * 0.62; // equal masses, restitution 0.24
+          c.vx += nx * j; c.vz += nz * j; o.vx -= nx * j; o.vz -= nz * j;
+          c.w += ((mx - c.x) * nz - (mz - c.z) * nx) * -j * 0.12;
+          o.w -= ((mx - o.x) * nz - (mz - o.z) * nx) * -j * 0.12;
+          c.drive = 0; o.drive = 0;
+        }
+      }
+    }
+  }
+  for (const c of cars) { c.mesh.position.set(c.x, 0.02, c.z); c.mesh.rotation.y = c.h; c.mesh.userData.vel.set(c.vx, 0, c.vz); }
+}
+function place(c, x, z, h) { c.x = x; c.z = z; c.h = h; c.vx = c.vz = c.w = 0; c.drive = 0; c.mesh.position.set(x, 0.02, z); c.mesh.rotation.y = h; }
+function repairAll() { fx.clear(); for (const c of cars) { c.dmg.repair(); place(c, c.home.x, c.home.z, c.home.h); } }
+function autoCrash() {
+  repairAll();
+  const [taxi, sedan, hatch, van, pickup] = cars;
+  place(taxi, -8.2, 4.5, Math.PI); taxi.drive = 17;              // head-on into the wall, ~58 km/h
+  place(sedan, -5.2, 5.5, Math.PI - 0.22); sedan.drive = 14;      // glancing front-corner hit
+  place(hatch, 1.2, -1.5, 0); hatch.drive = -10;                  // reverses into the wall
+  place(van, 5.2, -1.2, Math.PI / 2);                            // parked across the road...
+  place(pickup, 4.6, 7, Math.PI); pickup.drive = 17;             // ...and T-boned by the pickup
+}
+document.getElementById('auto').onclick = autoCrash;
+document.getElementById('repair').onclick = repairAll;
+document.getElementById('zoom').onclick = () => { cam.hi = (cam.hi + 1) % HEIGHTS.length; cam.H = HEIGHTS[cam.hi]; placeCamera(); };
+
+// ---------- loop ----------
+const stats = document.getElementById('stats');
+function step(dt) { stepCrash(dt); fx.update(dt, ctrls); }
+let last = performance.now(), manual = false;
+function frame(now) {
+  const dt = Math.min(0.033, (now - last) / 1000); last = now;
+  if (!manual) step(dt);
+  renderer.render(scene, camera);
+  const tris = ctrls.reduce((s, c) => s + c.triangles, 0), ms = Math.max(...ctrls.map((c) => c.lastMs));
+  stats.textContent = `${tris} tris in ${ctrls.reduce((s, c) => s + c.layers.length, 0)} draw calls for 5 cars · last impact ${ms.toFixed(2)} ms\n` +
+    cars.map((c) => `${c.mesh.userData.type}: F${(c.dmg.zones.front * 100) | 0} R${(c.dmg.zones.rear * 100) | 0} L${(c.dmg.zones.left * 100) | 0} Rt${(c.dmg.zones.right * 100) | 0}`).join('  ');
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// test hooks
+window.__proto = {
+  cars, ctrls, fx, cam, placeCamera, hitAt, autoCrash, repairAll, renderer, scene, camera, THREE,
+  setManual(v) { manual = v; }, step(dt, n) { for (let i = 0; i < n; i++) step(dt); },
+};
+</script>
+</body>
+</html>
