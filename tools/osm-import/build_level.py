@@ -338,6 +338,12 @@ regions = [
      "props": {"traffic": {"density": 0.45}, "pedestrians": {"density": 0.4, "mix": {"local": 0.8, "jogger": 0.2}}}},
 ]
 
+def player_spawn(street="Jungfernstieg"):
+    # middle of the longest edge of that street, facing along its drawing direction
+    c = [e for e in out_edges if e.get("name") == street]
+    e = max(c, key=lambda e: LineString(e["points"]).length)
+    L = LineString(e["points"]); p = L.interpolate(0.5, normalized=True); q = L.interpolate(0.55, normalized=True)
+    return {"x": R(p.x), "z": R(p.y), "heading": round(math.degrees(math.atan2(q.y - p.y, q.x - p.x)) % 360, 1), "edge": e["id"], "street": street}
 xs = [p[0] for e in out_edges for p in e["points"]]; zs = [p[1] for e in out_edges for p in e["points"]]
 cb = CLIP.bounds
 level = {
@@ -360,7 +366,7 @@ level = {
     "rails": rails,
     "landmarks": landmarks,
     "regions": regions,
-    "spawns": {"player": {"x": R(proj(10.0049, 53.5566)[0]), "z": R(proj(10.0049, 53.5566)[1]), "heading": 0}},
+    "spawns": {"player": player_spawn()},
 }
 json.dump(level, open(OUT, "w"), ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 import os; print("wrote", OUT, os.path.getsize(OUT) // 1024, "KB", file=sys.stderr)
