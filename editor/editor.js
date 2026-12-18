@@ -64,6 +64,16 @@ let W = 0, H = 0, DPR = 1;
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const r1 = (v) => Math.round(v * 10) / 10;
 const halfWidth = (cls) => level?.defaults?.roadClasses?.[cls]?.halfWidth ?? ROAD_FALLBACK[cls] ?? 4.5;
+// asphalt half width of one edge: from its lane count when the level defines a lane width (same rule as city.js)
+const ROAD_MARGIN = { motorway: 0.5, trunk: 0.5, primary: 0.5, secondary: 1.2, tertiary: 1.2, residential: 1, unclassified: 1, living_street: 0.3 };
+function edgeHalf(e) {
+  const d = level?.defaults || {}, cd = d.roadClasses?.[e.class] || {};
+  if (e.width > 0) return e.width / 2;
+  if (!d.laneWidth || e.lanes == null) return edgeHalf(e);
+  const n = Math.max(e.oneway ? 1 : 2, Math.round(e.lanes) || 1), median = e.oneway ? 0 : Math.max(0, +e.median || 0);
+  if (e.class === 'living_street') return n > 1 ? 3.5 : 3;
+  return Math.max(6, n * d.laneWidth + median + 2 * (n >= 3 ? 0.5 : cd.margin ?? ROAD_MARGIN[e.class] ?? 1)) / 2;
+}
 function nextId(prefix, list) {
   let m = -1;
   for (const o of list) { const k = +String(o.id).slice(prefix.length); if (String(o.id).startsWith(prefix) && k > m) m = k; }
@@ -256,7 +266,7 @@ function pickAll(wx, wz, { forRoad = false } = {}) {
     let best = null;
     for (const e of level.roads.edges) {
       const r = nearestOnLine(e.points, wx, wz);
-      const lim = Math.max(halfWidth(e.class), tol * 0.8);
+      const lim = Math.max(edgeHalf(e), tol * 0.8);
       if (r.d < lim && (!best || r.d < best.r.d)) best = { r, e };
     }
     if (best) return { type: 'edge', obj: best.e, hit: best.r };
@@ -393,14 +403,14 @@ function draw() {
     const byClass = [...ROAD_CLASSES].reverse();
     if (s > 0.6) { // sidewalks
       ctx.strokeStyle = COL.sidewalk;
-      for (const e of edges) { if (e.tunnel) continue; ctx.lineWidth = 2 * halfWidth(e.class) + 5; ctx.stroke(getPath(e, 'line')); }
+      for (const e of edges) { if (e.tunnel) continue; ctx.lineWidth = 2 * edgeHalf(e) + 5; ctx.stroke(getPath(e, 'line')); }
     }
-    for (const e of edges) if (e.bridge) { ctx.strokeStyle = COL.bridge; ctx.lineWidth = 2 * halfWidth(e.class) + Math.max(3, 3 * px); ctx.stroke(getPath(e, 'line')); }
+    for (const e of edges) if (e.bridge) { ctx.strokeStyle = COL.bridge; ctx.lineWidth = 2 * edgeHalf(e) + Math.max(3, 3 * px); ctx.stroke(getPath(e, 'line')); }
     for (const cls of byClass) {
       for (const e of edges) {
         if (e.class !== cls && !(cls === 'residential' && !ROAD_CLASSES.includes(e.class))) continue;
         ctx.strokeStyle = COL.asphalt;
-        ctx.lineWidth = Math.max(2 * halfWidth(e.class), (cls === 'primary' ? 2.6 : cls === 'secondary' ? 2 : 1.4) * px);
+        ctx.lineWidth = Math.max(2 * edgeHalf(e), (cls === 'primary' ? 2.6 : cls === 'secondary' ? 2 : 1.4) * px);
         if (e.tunnel) { ctx.globalAlpha = 0.35; ctx.setLineDash([8 * px, 6 * px]); }
         ctx.stroke(getPath(e, 'line'));
         if (e.tunnel) { ctx.globalAlpha = tilesOn ? 0.7 : 1; ctx.setLineDash([]); }
@@ -448,7 +458,7 @@ function draw() {
 function drawSelectionWorld(px) {
   const { type, obj } = selected;
   ctx.strokeStyle = COL.accent; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  if (type === 'edge') { ctx.lineWidth = 2 * halfWidth(obj.class) + 6 * px; ctx.globalAlpha = 0.9; ctx.stroke(getPath(obj, 'line')); ctx.globalAlpha = 1; ctx.strokeStyle = COL.asphalt; ctx.lineWidth = Math.max(2 * halfWidth(obj.class), 2 * px); ctx.stroke(getPath(obj, 'line')); }
+  if (type === 'edge') { ctx.lineWidth = 2 * edgeHalf(obj) + 6 * px; ctx.globalAlpha = 0.9; ctx.stroke(getPath(obj, 'line')); ctx.globalAlpha = 1; ctx.strokeStyle = COL.asphalt; ctx.lineWidth = Math.max(2 * edgeHalf(obj), 2 * px); ctx.stroke(getPath(obj, 'line')); }
   if (type === 'area') { ctx.lineWidth = 3 * px; ctx.stroke(getPath(obj)); ctx.fillStyle = 'rgba(255,201,60,.25)'; ctx.fill(getPath(obj), 'evenodd'); }
   if (type === 'landmark' && obj.footprint) { ctx.lineWidth = 3 * px; ctx.stroke(getPath(obj, 'footprint')); }
 }
@@ -466,7 +476,7 @@ function drawOnewayArrows() {
       let d = acc - carry;
       while (d < L) {
         const t = d / L, [sx, sy] = w2s(ax + (bx - ax) * t, az + (bz - az) * t), ang = Math.atan2(bz - az, bx - ax);
-        const k = Math.min(7, Math.max(4, halfWidth(e.class) * view.s * 0.6));
+        const k = Math.min(7, Math.max(4, edgeHalf(e) * view.s * 0.6));
         ctx.save(); ctx.translate(sx, sy); ctx.rotate(ang);
         ctx.beginPath(); ctx.moveTo(k, 0); ctx.lineTo(-k * 0.7, -k * 0.6); ctx.lineTo(-k * 0.7, k * 0.6); ctx.closePath(); ctx.fill(); ctx.restore();
         d += step; acc += step;
@@ -864,7 +874,7 @@ function renderInspector() {
   const chk = (k, label) => f.push(`<label class="row"><input type="checkbox" data-k="${k}" data-bool${obj[k] ? ' checked' : ''}> ${label}</label>`);
   let title = type, extra = '';
   if (type === 'edge') {
-    title = 'Road'; text('name', 'Name'); sel('class', 'Class', ROAD_CLASSES.includes(obj.class) ? ROAD_CLASSES : [obj.class, ...ROAD_CLASSES]); num('lanes', 'Lanes');
+    title = 'Road'; text('name', 'Name'); sel('class', 'Class', ROAD_CLASSES.includes(obj.class) ? ROAD_CLASSES : [obj.class, ...ROAD_CLASSES]); num('lanes', 'Lanes'); if (!obj.oneway) { num('lanesForward', 'Lanes from → to'); num('lanesBackward', 'Lanes to → from'); num('median', 'Median (m)', 0.1); }
     chk('oneway', 'One way (from → to)'); chk('bridge', 'Bridge'); chk('tunnel', 'Tunnel');
     extra = `<div class="muted">${Math.round(lineLength(obj.points))} m · ${obj.from} → ${obj.to}</div><div class="btnrow"><button data-act="reverse">Reverse direction</button><button class="danger" data-act="delete">Delete road</button></div>`;
   } else if (type === 'node') {
@@ -927,7 +937,7 @@ function renderInspector() {
   el.querySelectorAll('[data-act]').forEach((b) => (b.onclick = () => {
     const a = b.dataset.act;
     if (a === 'delete') deleteSelection();
-    if (a === 'reverse') { pushUndo(); [obj.from, obj.to] = [obj.to, obj.from]; obj.points.reverse(); dirty(obj); changed(); }
+    if (a === 'reverse') { pushUndo(); [obj.from, obj.to] = [obj.to, obj.from]; obj.points.reverse(); if (obj.lanesForward != null && obj.lanesBackward != null) [obj.lanesForward, obj.lanesBackward] = [obj.lanesBackward, obj.lanesForward]; dirty(obj); changed(); }
     if (a === 'signal') { pushUndo(); toggleSignal(obj); changed(); renderInspector(); }
     if (a === 'rotl' || a === 'rotr') { pushUndo(); rotateLandmark(obj, a === 'rotr' ? 15 : -15); changed(); renderInspector(); }
   }));

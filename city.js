@@ -22,7 +22,39 @@ const CHUNK = 160, LOAD_R = 340, DROP_R = 520;
 const ROADS = level.roads, NODES = new Map(ROADS.nodes.map((n) => [n.id, n])), EDGES = new Map(ROADS.edges.map((e) => [e.id, e]));
 const DEF = level.defaults || {};
 const HALF = { primary: 7.5, secondary: 6, tertiary: 5.5, residential: 4.5, unclassified: 4.5, living_street: 3.5 };
-const hw = (e) => DEF.roadClasses?.[e.class]?.halfWidth ?? HALF[e.class] ?? 4.5;
+// Lanes per direction, median and asphalt width of an edge. `lanesForward`/`lanesBackward` win when they add up
+// to `lanes`; otherwise `lanes` is split evenly. Width follows from the lane count unless the edge sets `width`.
+const LANE_W = DEF.laneWidth ?? 3.2;
+const MARGIN = { motorway: 0.5, trunk: 0.5, primary: 0.5, secondary: 1.2, tertiary: 1.2, residential: 1.0, unclassified: 1.0, living_street: 0.3 };
+const laneCache = new Map();
+function laneInfo(e) {
+  let L = laneCache.get(e);
+  if (L) return L;
+  const cd = DEF.roadClasses?.[e.class] || {};
+  const total = Math.max(1, Math.round(e.lanes ?? (e.oneway ? Math.max(1, (cd.lanes ?? 2) / 2) : cd.lanes ?? 2)));
+  let lf, lb;
+  if (e.oneway) { lf = total; lb = 0; }
+  else if (Number.isInteger(e.lanesForward) && Number.isInteger(e.lanesBackward) && e.lanesForward >= 1 && e.lanesBackward >= 1 && e.lanesForward + e.lanesBackward === total) { lf = e.lanesForward; lb = e.lanesBackward; }
+  else { lf = Math.max(1, Math.ceil(total / 2)); lb = Math.max(1, total - lf); }
+  const n = lf + lb, median = e.oneway ? 0 : Math.max(0, +e.median || 0);
+  let width = +e.width;
+  if (!(width > 0)) {
+    if (e.lanes == null && cd.halfWidth && !DEF.laneWidth) width = 2 * cd.halfWidth; // old levels: width per class
+    else if (e.class === 'living_street') width = n > 1 ? 7 : 6;
+    else width = Math.max(6, n * LANE_W + median + 2 * (n >= 3 ? 0.5 : cd.margin ?? MARGIN[e.class] ?? 1));
+  }
+  // lateral positions, measured to the right of the drawing direction
+  const c = ((lb - lf) * LANE_W) / 2;        // where the two directions meet
+  L = { lf, lb, n, median, width, half: width / 2, c,
+    fwd: (i) => c + median / 2 + (i + 0.5) * LANE_W,    // centre of forward lane i (0 = innermost)
+    back: (i) => c - median / 2 - (i + 0.5) * LANE_W }; // centre of backward lane i
+  if (n === 1) { L.fwd = () => 0; }
+  if (median && n === 2) { const o = (width / 2 + median / 2) / 2; L.fwd = () => o; L.back = () => -o; } // one lane each side of a median: mid-strip
+  if (e.class === 'living_street' && !e.oneway) { L.fwd = () => 1.5; L.back = () => -1.5; }
+  laneCache.set(e, L);
+  return L;
+}
+const hw = (e) => laneInfo(e).half;
 const B = level.bounds;
 
 let seed = 98765;
@@ -85,9 +117,10 @@ for (const e of ROADS.edges) {
       }
   }
 }
-function nearestRoad(x, z) {
+function nearestRoad(x, z, surfaceOnly = false) {
   let best = null;
   for (const [e, i] of roadGrid.get(Math.floor(x / RG) + ',' + Math.floor(z / RG)) || []) {
+    if (surfaceOnly && e.tunnel) continue;
     const a = e.points[i - 1], b = e.points[i];
     const [d] = segDist(x, z, a[0], a[1], b[0], b[1]);
     const clear = d - hw(e);
@@ -95,7 +128,7 @@ function nearestRoad(x, z) {
   }
   return best;
 }
-const roadClear = (x, z) => nearestRoad(x, z)?.clear ?? 999; // distance from the asphalt edge
+const roadClear = (x, z, surfaceOnly) => nearestRoad(x, z, surfaceOnly)?.clear ?? 999; // distance from the asphalt edge
 
 // ---------- ground: areas ----------
 function areaGeometry(a, y) {
@@ -174,31 +207,104 @@ for (const e of ROADS.edges) {
   nodeEdges.get(e.from)?.push(e); nodeEdges.get(e.to)?.push(e);
   for (const id of [e.from, e.to]) nodeRadius.set(id, Math.max(nodeRadius.get(id) || 0, hw(e)));
 }
+function polyLen(p) { let s = 0; for (let i = 1; i < p.length; i++) s += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return s; }
+function offsetLine(pts, u) {
+  // the polyline moved u metres to the right (mitred, clamped)
+  if (!u) return pts;
+  const n = pts.length;
+  return pts.map((q, i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+    let k = 1;
+    if (i > 0 && i < n - 1) {
+      const d1 = [q[0] - a[0], q[1] - a[1]], d2 = [b[0] - q[0], b[1] - q[1]];
+      const cos = (d1[0] * d2[0] + d1[1] * d2[1]) / ((Math.hypot(...d1) || 1) * (Math.hypot(...d2) || 1));
+      k = 1 / Math.max(0.5, Math.sqrt((1 + cos) / 2));
+    }
+    const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1;
+    return [q[0] - (dz / L) * u * k, q[1] + (dx / L) * u * k];
+  });
+}
+function subLine(pts, s0, s1) {
+  // the part of a polyline between two distances along it
+  const out = []; let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L) continue;
+    const t0 = Math.max(0, (s0 - acc) / L), t1 = Math.min(1, (s1 - acc) / L);
+    if (t0 < 1 && t1 > 0 && t1 > t0) {
+      if (!out.length) out.push([a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0]);
+      out.push([a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1]);
+    }
+    acc += L;
+  }
+  return out;
+}
+function pointAt(pts, s) {
+  // position and unit direction at a distance along a polyline
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L) continue;
+    if (s <= acc + L || i === pts.length - 1) { const t = Math.max(0, Math.min(1, (s - acc) / L)); return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, ux: (b[0] - a[0]) / L, uz: (b[1] - a[1]) / L }; }
+    acc += L;
+  }
+  return { x: pts[0][0], z: pts[0][1], ux: 1, uz: 0 };
+}
+function quad(pos, y, x, z, ux, uz, len, u0, u1) {
+  // rectangle starting at (x,z), `len` along (ux,uz), from u0 to u1 metres to the right
+  const rx = -uz, rz = ux, a = [x + rx * u0, z + rz * u0], b = [x + rx * u1, z + rz * u1], c = [a[0] + ux * len, a[1] + uz * len], d = [b[0] + ux * len, b[1] + uz * len];
+  pos.push(a[0], y, a[1], c[0], y, c[1], b[0], y, b[1], b[0], y, b[1], c[0], y, c[1], d[0], y, d[1]);
+}
+function dashes(pts, s0, s1, half, y, pos, on = 3, off = 5) {
+  const total = polyLen(pts);
+  for (let s = s0; s + on <= Math.min(s1, total); s += on + off) { const p = pointAt(pts, s + on / 2); quad(pos, y, p.x - p.ux * on / 2, p.z - p.uz * on / 2, p.ux, p.uz, on, -half, half); }
+}
+const signalNodes = new Set((level.trafficLights || []).filter((t) => t.kind === 'junction').map((t) => t.node));
+const STOP_BACK = 1.4;   // stop line: this far outside the junction disc
 {
-  const side = [], asph = [], paint = [];
+  const side = [], asph = [], paint = [], median = [];
+  const YP = 0.09;
   for (const e of ROADS.edges) {
     if (e.tunnel) continue;
-    ribbon(e.points, hw(e) + SIDEWALK, 0.05, side);
-    ribbon(e.points, hw(e), 0.07, asph);
-    if (!e.oneway && e.class !== 'living_street') { // dashed centre line, kept clear of junctions
-      const p = e.points; let acc = 0; const trim = 12, len = p.reduce((s, q, i) => (i ? s + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0), 0);
-      for (let i = 1; i < p.length; i++) {
-        const [ax, az] = p[i - 1], [bx, bz] = p[i], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / (L || 1), uz = (bz - az) / (L || 1);
-        for (let s = Math.ceil(acc / 6) * 6 - acc; s < L; s += 6) {
-          const g = acc + s; if (g < trim || g > len - trim || s + 3 > L) continue;
-          const x0 = ax + ux * s, z0 = az + uz * s, x1 = x0 + ux * 3, z1 = z0 + uz * 3, nx = -uz * 0.12, nz = ux * 0.12;
-          paint.push(x0 + nx, 0.09, z0 + nz, x1 + nx, 0.09, z1 + nz, x0 - nx, 0.09, z0 - nz, x0 - nx, 0.09, z0 - nz, x1 + nx, 0.09, z1 + nz, x1 - nx, 0.09, z1 - nz);
-        }
-        acc += L;
+    const L = laneInfo(e), p = e.points, len = polyLen(p);
+    ribbon(p, L.half + SIDEWALK, 0.05, side);
+    ribbon(p, L.half, 0.07, asph);
+    if (e.from === e.to) continue;
+    const tA = (nodeEdges.get(e.from)?.length > 1 ? nodeRadius.get(e.from) + STOP_BACK : 0), tB = (nodeEdges.get(e.to)?.length > 1 ? nodeRadius.get(e.to) + STOP_BACK : 0);
+    const s0 = tA + 0.6, s1 = len - tB - 0.6;
+    if (s1 - s0 > 6) {
+      if (L.lb > 0) { // between the two directions: median, double line or dashes
+        if (L.median > 0) {
+          const m = subLine(offsetLine(p, L.c), s0 + 5, s1 - 5);
+          if (m.length > 1) { ribbon(m, L.median / 2, 0.1, median); const a = m[0], b = m[m.length - 1]; disc(a[0], a[1], L.median / 2, 0.1, median, 10); disc(b[0], b[1], L.median / 2, 0.1, median, 10); }
+          for (const sgn of [-1, 1]) { const q = subLine(offsetLine(p, L.c + sgn * (L.median / 2 + 0.25)), s0 + 5, s1 - 5); if (q.length > 1) ribbon(q, 0.07, YP, paint); }
+        } else if (L.n >= 3) {
+          for (const sgn of [-1, 1]) { const q = subLine(offsetLine(p, L.c + sgn * 0.17), s0, s1); if (q.length > 1) ribbon(q, 0.07, YP, paint); }
+        } else if (e.class !== 'living_street') dashes(offsetLine(p, L.c), s0 + 1, s1 - 1, 0.1, YP, paint, 3, 3);
       }
+      // between lanes of the same direction
+      for (let i = 1; i < L.lf; i++) dashes(offsetLine(p, L.c + L.median / 2 + i * LANE_W), s0 + 1, s1 - 1, 0.08, YP, paint);
+      for (let i = 1; i < L.lb; i++) dashes(offsetLine(p, L.c - L.median / 2 - i * LANE_W), s0 + 1, s1 - 1, 0.08, YP, paint);
     }
+    // stop lines in front of traffic lights
+    if (len > tA + tB + 3) {
+      if (signalNodes.has(e.to)) { const q = pointAt(p, len - tB); quad(paint, YP, q.x, q.z, q.ux, q.uz, 0.45, L.lb ? L.c + L.median / 2 : -L.half + 0.3, L.half - 0.3); }
+      if (signalNodes.has(e.from) && L.lb) { const q = pointAt(p, tA); quad(paint, YP, q.x, q.z, q.ux, q.uz, -0.45, -L.half + 0.3, L.c - L.median / 2); }
+    }
+  }
+  // mid-block pedestrian lights: stop lines and a zebra
+  for (const tl of level.trafficLights || []) {
+    if (tl.kind !== 'crossing') continue;
+    const e = EDGES.get(tl.edge); if (!e || e.tunnel) continue;
+    const L = laneInfo(e), len = polyLen(e.points), s = (tl.at ?? 0.5) * len, q = pointAt(e.points, s);
+    for (let u = -L.half + 0.5; u + 0.5 <= L.half - 0.3; u += 1.1) if (!(L.median && Math.abs(u + 0.25 - L.c) < L.median / 2 + 0.3)) quad(paint, YP, q.x - q.ux * 1.5, q.z - q.uz * 1.5, q.ux, q.uz, 3, u, u + 0.5);
+    quad(paint, YP, q.x - q.ux * 4, q.z - q.uz * 4, q.ux, q.uz, 0.45, L.lb ? L.c + L.median / 2 : -L.half + 0.3, L.half - 0.3);
+    if (L.lb) quad(paint, YP, q.x + q.ux * 4, q.z + q.uz * 4, q.ux, q.uz, -0.45, -L.half + 0.3, L.c - L.median / 2);
   }
   for (const n of ROADS.nodes) {
     const es = nodeEdges.get(n.id) || []; if (!es.length || es.every((e) => e.tunnel)) continue;
     const r = nodeRadius.get(n.id);
     disc(n.x, n.z, r + SIDEWALK, 0.05, side); disc(n.x, n.z, r, 0.07, asph);
   }
-  flatMesh(side, COL.sidewalk); flatMesh(asph, COL.asphalt); flatMesh(paint, COL.paint);
+  flatMesh(side, COL.sidewalk); flatMesh(asph, COL.asphalt); flatMesh(paint, COL.paint); flatMesh(median, COL.sidewalk);
 }
 
 // ---------- colliders (spatial hash) ----------
@@ -380,49 +486,64 @@ for (const e of ROADS.edges) {
 }
 // traffic lights: one signal head per approach
 const CYCLE = DEF.trafficLight?.cycle ?? 30, YELLOW = DEF.trafficLight?.yellow ?? 3, ALLRED = 1.5;
-const junctions = new Map(); // node id -> {offset, approaches:[{edge, axis, d}]}
+const junctions = new Map(); // node id -> {offset, approaches:[{edge, axis, a}]}
 const lightsByChunk = new Map();
+let unplaced = 0;
+function addHead(J, ap, x, z, d, arm) {
+  const k = chunkKey(x, z); if (!lightsByChunk.has(k)) lightsByChunk.set(k, []);
+  lightsByChunk.get(k).push({ J, ap, x, z, rot: Math.atan2(-d[0], -d[1]), arm });
+}
+const armFor = (inLanes, L) => Math.min(7, Math.max(2.6, 0.9 + (L.half - (L.lb ? L.median / 2 + Math.abs(L.c) : 0)) * (inLanes > 1 ? 0.55 : 0.5)));
 for (const tl of level.trafficLights || []) {
   if (tl.kind === 'junction') {
-    const n = NODES.get(tl.node); if (!n) continue;
-    const es = nodeEdges.get(n.id) || []; if (es.length < 2) continue;
+    const n = NODES.get(tl.node); if (!n || junctions.has(n.id)) continue;
+    const es = (nodeEdges.get(n.id) || []).filter((e) => !e.tunnel && e.from !== e.to); if (es.length < 2) continue;
     const J = { id: n.id, n, offset: tl.offset ?? hashStr(tl.id) % CYCLE, cycle: tl.cycle ?? CYCLE, approaches: [] };
-    let ref = null;
     for (const e of es) {
-      const pts = e.from === n.id ? e.points : [...e.points].reverse();
       // only approaches that cars can come in on
       if (e.oneway && e.from === n.id) continue;
-      const q = pts[1]; let ax = q[0] - n.x, az = q[1] - n.z; const L = Math.hypot(ax, az) || 1; ax /= L; az /= L;
-      if (!ref) ref = [ax, az];
-      const axis = Math.abs(ax * ref[0] + az * ref[1]) > 0.7 ? 0 : 1;
-      J.approaches.push({ edge: e.id, axis, a: [ax, az] });
+      const out = e.from === n.id, len = polyLen(e.points), q = pointAt(e.points, out ? Math.min(len, 14) : Math.max(0, len - 14));
+      let ax = q.x - n.x, az = q.z - n.z; const L = Math.hypot(ax, az) || 1; ax /= L; az /= L;
+      J.approaches.push({ edge: e.id, e, axis: 0, a: [ax, az], lanes: out ? laneInfo(e).lb : laneInfo(e).lf, len });
     }
+    if (!J.approaches.length) continue;
+    // two phases: the widest road and whatever runs along it, then everything across
+    const ref = J.approaches.reduce((b, ap) => (hw(ap.e) > hw(b.e) ? ap : b)).a;
+    for (const ap of J.approaches) ap.axis = Math.abs(ap.a[0] * ref[0] + ap.a[1] * ref[1]) > 0.707 ? 0 : 1;
+    J.single = !J.approaches.some((ap) => ap.axis === 1);
     junctions.set(n.id, J);
+    const R = nodeRadius.get(n.id);
     for (const ap of J.approaches) {
-      const e = EDGES.get(ap.edge), d = [-ap.a[0], -ap.a[1]], r = [-d[1], d[0]];
-      const back = nodeRadius.get(n.id) + 2.5, side = e.oneway ? hw(e) + 0.9 : hw(e) + 0.9;
-      const x = n.x + ap.a[0] * back + r[0] * side, z = n.z + ap.a[1] * back + r[1] * side;
-      const k = chunkKey(x, z); if (!lightsByChunk.has(k)) lightsByChunk.set(k, []);
-      lightsByChunk.get(k).push({ J, ap, x, z, rot: Math.atan2(-d[0], -d[1]), arm: Math.min(6, Math.max(3, hw(e) * (e.oneway ? 1.2 : 0.7))) });
+      // pole on the pavement to the right of the incoming lanes, just before the stop line
+      const e = ap.e, L = laneInfo(e), d = [-ap.a[0], -ap.a[1]], r = [-d[1], d[0]], side = L.half + 0.9;
+      const p = e.points, out = e.from === n.id;
+      let placed = null;
+      for (let back = R + STOP_BACK + 0.6; back < R + 16 && back < ap.len - 2; back += 1.5) {
+        const q = pointAt(p, out ? back : ap.len - back), dd = out ? [-q.ux, -q.uz] : [q.ux, q.uz];
+        const x = q.x - dd[1] * side, z = q.z + dd[0] * side;
+        if (Math.hypot(x - n.x, z - n.z) < R + 0.6 || roadClear(x, z, true) < 0.5) continue;
+        placed = { x, z, d: dd }; break;
+      }
+      if (placed) addHead(J, ap, placed.x, placed.z, placed.d, armFor(ap.lanes, L));
+      else unplaced++;
     }
   } else if (tl.kind === 'crossing') {
-    const e = EDGES.get(tl.edge); if (!e) continue;
-    let best = null; for (let i = 1; i < e.points.length; i++) { const r = segDist(tl.x, tl.z, ...e.points[i - 1], ...e.points[i]); if (!best || r[0] < best.d) best = { d: r[0], i }; }
-    const a = e.points[best.i - 1], b = e.points[best.i]; let ux = b[0] - a[0], uz = b[1] - a[1]; const L = Math.hypot(ux, uz) || 1; ux /= L; uz /= L;
-    const J = { id: tl.id, crossing: true, offset: hashStr(tl.id) % 30, cycle: tl.cycle ?? 30, approaches: [{ edge: e.id, axis: 0 }], x: tl.x, z: tl.z };
+    const e = EDGES.get(tl.edge); if (!e || e.tunnel) continue;
+    const L = laneInfo(e), len = polyLen(e.points), q = pointAt(e.points, (tl.at ?? 0.5) * len);
+    const J = { id: tl.id, crossing: true, offset: hashStr(tl.id) % 30, cycle: tl.cycle ?? 30, approaches: [{ edge: e.id, axis: 0 }], x: q.x, z: q.z, s: (tl.at ?? 0.5) * len };
     junctions.set(tl.id, J);
     for (const s of [1, -1]) {
-      if (e.oneway && s < 0) continue;
-      const d = [ux * s, uz * s], r = [-d[1], d[0]];
-      const x = tl.x - d[0] * 3 + r[0] * (hw(e) + 0.9), z = tl.z - d[1] * 3 + r[1] * (hw(e) + 0.9);
-      const k = chunkKey(x, z); if (!lightsByChunk.has(k)) lightsByChunk.set(k, []);
-      lightsByChunk.get(k).push({ J, ap: J.approaches[0], x, z, rot: Math.atan2(-d[0], -d[1]), arm: Math.min(5, hw(e) * 0.8 + 1) });
+      if (s < 0 && !L.lb) continue;
+      const d = [q.ux * s, q.uz * s], r = [-d[1], d[0]];
+      const x = q.x - d[0] * 4.6 + r[0] * (L.half + 0.9), z = q.z - d[1] * 4.6 + r[1] * (L.half + 0.9);
+      if (roadClear(x, z, true) < 0.5) continue;
+      addHead(J, J.approaches[0], x, z, d, armFor(s > 0 ? L.lf : L.lb, L));
     }
   }
 }
 function signalState(J, axis, t) {
   const p = (t + J.offset) % J.cycle;
-  if (J.crossing) { const g = J.cycle - 10; return p < g ? 'green' : p < g + YELLOW ? 'yellow' : 'red'; }
+  if (J.crossing || J.single) { const g = J.cycle - 10; return p < g ? 'green' : p < g + YELLOW ? 'yellow' : 'red'; }
   const h = J.cycle / 2, q = p % h, mine = (p < h ? 0 : 1) === axis;
   if (!mine) return 'red';
   return q < h - YELLOW - ALLRED ? 'green' : q < h - ALLRED ? 'yellow' : 'red';
@@ -523,31 +644,40 @@ function updateLights(t) {
 }
 
 // ---------- AI cars on the road graph ----------
-// Directed lanes: for each edge one lane per allowed direction, offset to the right.
+// Directed lanes: one path per lane and direction, each on its own strip of the road.
 const lanes = [];
-const lanesFrom = new Map();
+const lanesFrom = new Map();  // node id -> [{ e, d0, lanes: [...] }] : the ways out of a node
 for (const e of ROADS.edges) {
-  if (e.tunnel) continue;
-  for (const dir of e.oneway ? [1] : [1, -1]) {
-    const pts = dir > 0 ? e.points : [...e.points].reverse();
-    const from = dir > 0 ? e.from : e.to, to = dir > 0 ? e.to : e.from;
-    const off = e.oneway ? 0 : Math.max(1.6, hw(e) * 0.45);
-    const p = pts.map((q, i) => {
-      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-      let dx = b[0] - a[0], dz = b[1] - a[1]; const L = Math.hypot(dx, dz) || 1;
-      return [q[0] - (dz / L) * off, q[1] + (dx / L) * off];
-    });
-    const lane = { e, from, to, pts: p };
-    measure(lane);
-    // trim the junction area at both ends
-    const tA = nodeEdges.get(from).length > 1 ? nodeRadius.get(from) + 1 : 0, tB = nodeEdges.get(to).length > 1 ? nodeRadius.get(to) + 1 : 0;
-    if (lane.total - tA - tB < 4) continue;
-    lane.s0 = tA; lane.s1 = lane.total - tB;
-    lanes.push(lane);
+  if (e.tunnel || e.from === e.to) continue;
+  const L = laneInfo(e);
+  for (const dir of L.lb ? [1, -1] : [1]) {
+    const from = dir > 0 ? e.from : e.to, to = dir > 0 ? e.to : e.from, n = dir > 0 ? L.lf : L.lb;
+    const group = { e, lanes: [] };
+    for (let idx = 0; idx < n; idx++) {
+      const off = dir > 0 ? L.fwd(idx) : L.back(idx);
+      const p = offsetLine(e.points, off);
+      const lane = { e, from, to, idx, n, pts: dir > 0 ? p : [...p].reverse() };
+      measure(lane);
+      // keep clear of the junction at both ends: stop before the stop line, start just past the junction
+      let tA = nodeEdges.get(from).length > 1 ? nodeRadius.get(from) + 2 : 0, tB = nodeEdges.get(to).length > 1 ? nodeRadius.get(to) + STOP_BACK + 2.4 : 0;
+      if (lane.total < 3) continue;
+      const room = lane.total - 2; if (tA + tB > room) { const k = room / (tA + tB); tA *= k; tB *= k; }
+      lane.s0 = tA; lane.s1 = lane.total - tB;
+      const a = lane.pts[0], b = lane.pts[1], y = lane.pts[lane.pts.length - 2], z = lane.pts[lane.pts.length - 1];
+      lane.d0 = norm2(b[0] - a[0], b[1] - a[1]); lane.d1 = norm2(z[0] - y[0], z[1] - y[1]);
+      lanes.push(lane); group.lanes.push(lane);
+    }
+    if (!group.lanes.length) continue;
+    group.d0 = group.lanes[0].d0;
     if (!lanesFrom.has(from)) lanesFrom.set(from, []);
-    lanesFrom.get(from).push(lane);
+    lanesFrom.get(from).push(group);
   }
 }
+for (const J of junctions.values()) {
+  if (!J.crossing) continue;
+  for (const l of lanes) if (l.e.id === J.approaches[0].edge) { const s = (l.from === l.e.from ? J.s : polyLen(l.e.points) - J.s) - 6.5; if (s > l.s0 && s < l.s1) (l.cross ||= []).push({ s, J }); }
+}
+function norm2(x, z) { const L = Math.hypot(x, z) || 1; return [x / L, z / L]; }
 function measure(leg) {
   leg.lens = [0];
   for (let k = 1; k < leg.pts.length; k++) leg.lens.push(leg.lens[k - 1] + Math.hypot(leg.pts[k][0] - leg.pts[k - 1][0], leg.pts[k][1] - leg.pts[k - 1][1]));
@@ -564,16 +694,31 @@ function sample(leg, s, out) {
 }
 function turnLeg(lane, next) {
   const p0 = { }, p2 = { }; sample(lane, lane.s1, p0); sample(next, next.s0, p2);
-  const n = NODES.get(lane.to);
-  const c = [(p0.x + p2.x) / 2 * 0.4 + n.x * 0.6, (p0.z + p2.z) / 2 * 0.4 + n.z * 0.6];
+  // curve through the corner where the two lane lines meet; near-straight moves just blend across
+  const d0 = lane.d1, d1 = next.d0, det = d0[0] * -d1[1] + d1[0] * d0[1];
+  let c = [(p0.x + p2.x) / 2, (p0.z + p2.z) / 2];
+  if (Math.abs(det) > 0.25) {
+    const rx = p2.x - p0.x, rz = p2.z - p0.z, t = (rx * -d1[1] + d1[0] * rz) / det, u = (d0[0] * rz - d0[1] * rx) / det;
+    if (t > 0 && u > 0 && t < 60 && u < 60) c = [p0.x + d0[0] * t, p0.z + d0[1] * t];
+  }
   const pts = [];
   for (let k = 0; k <= 10; k++) { const t = k / 10, a = (1 - t) ** 2, b = 2 * (1 - t) * t, d = t * t; pts.push([a * p0.x + b * c[0] + d * p2.x, a * p0.z + b * c[1] + d * p2.z]); }
   return measure({ pts, turn: true, next });
 }
 function chooseNext(lane) {
-  const opts = (lanesFrom.get(lane.to) || []).filter((l) => l.e !== lane.e);
-  if (!opts.length) return (lanesFrom.get(lane.to) || [])[0] || null; // dead end: turn around
-  return pick(opts);
+  const all = lanesFrom.get(lane.to) || [];
+  let opts = all.filter((g) => g.e !== lane.e);
+  if (!opts.length) return all[0]?.lanes[0] || null; // dead end: turn around
+  // signed turn angle: negative = left, positive = right
+  const turn = (g) => Math.atan2(lane.d1[0] * g.d0[1] - lane.d1[1] * g.d0[0], lane.d1[0] * g.d0[0] + lane.d1[1] * g.d0[1]);
+  opts = opts.map((g) => ({ g, t: turn(g) })).filter((o) => Math.abs(o.t) < 2.7 || opts.length === 1).sort((a, b) => a.t - b.t);
+  if (!opts.length) return pick(all.filter((g) => g.e !== lane.e)).lanes[0];
+  // the inner lane takes the left-most ways out, the outer lane the right-most
+  const k = opts.length, n = lane.n, mine = opts.filter((o, j) => j / k < (lane.idx + 1) / n && (j + 1) / k > lane.idx / n);
+  const o = pick(mine.length ? mine : opts), m = o.g.lanes.length;
+  if (o.t < -0.5) return o.g.lanes[0];
+  if (o.t > 0.5) return o.g.lanes[m - 1];
+  return o.g.lanes[n > 1 ? Math.min(lane.idx, m - 1) : Math.floor(rnd() * m)];
 }
 const cars = [];
 function placeCar(c, lane, s) { c.lane = lane; c.leg = null; c.s = s; c.next = chooseNext(lane); sample(lane, s, c); }
@@ -591,6 +736,7 @@ function signalAhead(c) {
   // state of the light the car meets at the end of its lane (null = none)
   const J = junctions.get(c.lane.to);
   if (!J) return null;
+  if (J.single) return signalState(J, 0, simTime);
   const ap = J.approaches.find((a) => a.edge === c.lane.e.id);
   return ap ? signalState(J, ap.axis, simTime) : null;
 }
@@ -759,6 +905,11 @@ function updateCars(dt) {
       target = Math.min(target, Math.sqrt(36 + 2 * 3 * Math.max(0, rem))); // slow down for the turn
       const st = signalAhead(c);
       if (st === 'red' || (st === 'yellow' && rem > 4 + c.v * 0.4)) target = Math.min(target, Math.sqrt(2 * 5 * Math.max(0, rem - 0.6)));
+      for (const x of c.lane.cross || []) { // pedestrian lights along the way
+        const gap = x.s - c.s; if (gap < -1 || gap > 60) continue;
+        const cs = signalState(x.J, 0, simTime);
+        if (cs === 'red' || (cs === 'yellow' && gap > 4 + c.v * 0.4)) target = Math.min(target, Math.sqrt(2 * 5 * Math.max(0, gap - 0.6)));
+      }
     }
     const look = c.leg ? 7 : 8 + c.v * 1.4;
     let carBlocked = false;
@@ -866,4 +1017,4 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
-window.__game = { level, P, cars, keys, camState, renderer, scene, camera, chunks, updateChunks, step(dt, n) { for (let k = 0; k < n; k++) frame(dt); }, taxiDmg };
+window.__game = { level, lightStats: { junctions: [...junctions.values()].filter((j) => !j.crossing).length, crossings: [...junctions.values()].filter((j) => j.crossing).length, heads: [...lightsByChunk.values()].reduce((s, l) => s + l.length, 0), unplaced, single: [...junctions.values()].filter((j) => j.single).length }, lanes, P, cars, keys, camState, renderer, scene, camera, chunks, updateChunks, step(dt, n) { for (let k = 0; k < n; k++) frame(dt); }, taxiDmg };

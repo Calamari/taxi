@@ -43,14 +43,24 @@ The first level, `levels/hamburg-alster.json`, covers the Außen- and Binnenalst
 `roads.edges` connect two nodes. `points` is the centre line including both end points, so curves are kept:
 
 ```json
-{ "id": "e40", "from": "n12", "to": "n13", "class": "secondary", "lanes": 2, "oneway": false,
-  "name": "An der Alster", "bridge": true, "points": [[63.2, 1290.4], [80.1, 1275.0], [101.7, 1262.3]] }
+{ "id": "e40", "from": "n12", "to": "n13", "class": "secondary", "lanes": 4, "lanesForward": 2, "lanesBackward": 2,
+  "median": 1.6, "oneway": false, "name": "An der Alster", "bridge": true,
+  "points": [[63.2, 1290.4], [80.1, 1275.0], [101.7, 1262.3]] }
 ```
 
-- `class` is one of `primary`, `secondary`, `tertiary`, `residential`, `unclassified`, `living_street`. Width, lanes and sidewalk come from `defaults.roadClasses[class]` (`halfWidth` in m).
-- `oneway: true` means traffic only goes `from` → `to`. Big streets in OSM are often two parallel one-way edges (dual carriageways), for example Ballindamm or Glockengießerwall.
+- `class` is one of `primary`, `secondary`, `tertiary`, `residential`, `unclassified`, `living_street`.
+- `oneway: true` means traffic only goes `from` → `to`.
+- `lanes` is the total number of lanes. `lanesForward` (`from` → `to`) and `lanesBackward` say how they are split; they are used only when they add up to `lanes`, otherwise the lanes are split evenly (a one-way road has all lanes forward). If `lanes` is missing, `defaults.roadClasses[class].lanes` applies.
+- `median` (optional, metres, two-way roads only) puts a raised strip between the two directions.
+- Width is not stored. It follows from the lanes: `lanes × defaults.laneWidth + median + 2 × margin`, at least 6 m, where `margin` is `defaults.roadClasses[class].margin` (0.5 m once a road has three or more lanes). A `living_street` is 6 m (one-way) or 7 m wide. An edge can override this with `width` (metres of asphalt). Levels without `defaults.laneWidth` fall back to `defaults.roadClasses[class].halfWidth`. The sidewalk is added on both sides.
+- Lanes sit to the right of the direction of travel (right-hand traffic): forward lanes right of the centre, lane 0 next to the centre or median.
+
+The importer has no lane tags to work with, so it derives the lane count from the class and direction. It also tidies what OSM draws for big streets:
+
+- Dual carriageways (two parallel one-way lines with the same name, up to 34 m apart) become one two-way edge along the middle with a `median`. Halves that have no clean twin stay as one-way edges.
+- The 2–4 nodes that such streets leave at every intersection, and junctions joined by edges shorter than 16 m, are merged into one node, so each real intersection is one junction with one set of lights.
 - Optional flags: `bridge`, `tunnel` (the game can skip drawing tunnels), `link` (slip road), `name`.
-- The game builds its AI driving graph straight from this: lanes run along `points`, junction behaviour at nodes.
+- The game builds its AI driving graph straight from this: one path per lane, offset from `points`; junction behaviour at nodes. It also paints the lane markings: dashes between lanes of one direction, a double line (or the median) between directions on roads with three or more lanes, dashes on two-lane roads, and stop lines at lights.
 
 ## Traffic lights
 
@@ -60,7 +70,8 @@ The first level, `levels/hamburg-alster.json`, covers the Außen- and Binnenalst
 ```
 
 - `junction` lights control a whole intersection (the node also has `signal` pointing back at the light).
-- `crossing` lights are mid-block pedestrian lights, placed at fraction `at` along the edge (`x`/`z` are a convenience copy).
+- `junction` lights get one signal head per incoming road, on the pavement to the right of the stop line. Roads running along the widest road share one green phase, the roads across it the other.
+- `crossing` lights are mid-block pedestrian lights, placed at fraction `at` along the edge (`x`/`z` are a convenience copy). The importer drops crossing lights closer than 45 m to a junction that has lights.
 - Optional: `cycle` and `offset` in seconds; otherwise `defaults.trafficLight` applies. A later version can add per-approach phases here.
 
 ## Areas
