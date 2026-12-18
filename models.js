@@ -737,9 +737,476 @@ export function createHotel({ width = 30, depth = 22 } = {}) {
   g.userData.height = TH + 4;
   return g;
 }
+/* ------------------------------------------------------------------ */
+/* Hotel Atlantic (Hamburg) – white grand hotel around a courtyard      */
+/* ------------------------------------------------------------------ */
+/** Group on a wall point: local +Z is the wall's outward normal, +X runs along the wall. */
+function onWall(g, x, z, ny, y = 0) {
+  const u = new THREE.Group();
+  u.position.set(x, y, z); u.rotation.y = ny;
+  g.add(u);
+  return u;
+}
+
+export function createAtlanticHotel({ width = 38, depth = 30 } = {}) {
+  const g = new THREE.Group();
+  const W = width, D = depth, r = rng(1909);
+  const T = 9;                         // wing depth around the courtyard
+  const wall = P.white, base = 0xe7e1d3, trim = 0xfffdf8, slate = 0x46506e, deckC = 0x5b6582;
+  const copper = mix(P.teal, P.sage, 0.55), gold = P.mustard, accent = P.navy;
+  const GH = 4.8, nFl = 4, EH = GH + nFl * FLOOR_H; // ground floor height, eave height
+  const PV = 7.6, pc = [W / 2 - 3.5, D / 2 - 3.5];  // corner pavilion size / centre offset
+  const CR = 11, cproj = 0.9, zF = D / 2 + cproj;   // centre risalit width / projection / front plane
+
+  // ---- walls: a layered stack (plinth, rusticated ground floor, upper floors, bands, cornice) ----
+  const block = (w, d, x, z, h = EH) => {
+    B(g, w + 0.24, 0.5, d + 0.24, P.stone, x, 0, z);
+    B(g, w + 0.12, GH, d + 0.12, base, x, 0, z);
+    B(g, w, h, d, wall, x, 0, z);
+    B(g, w + 0.36, 0.24, d + 0.36, trim, x, GH - 0.12, z);
+    B(g, w + 0.24, 0.14, d + 0.24, trim, x, GH + (nFl - 1) * FLOOR_H - 0.1, z);
+    B(g, w + 0.5, 0.25, d + 0.5, trim, x, h - 0.55, z);
+    B(g, w + 0.9, 0.3, d + 0.9, trim, x, h - 0.3, z);
+  };
+  block(W, T, 0, D / 2 - T / 2);
+  block(W, T, 0, -D / 2 + T / 2);
+  for (const sx of [-1, 1]) block(T, D - 2 * T, sx * (W / 2 - T / 2), 0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) block(PV, PV, sx * pc[0], sz * pc[1]);
+  block(CR, 2, 0, zF - 1);
+
+  // ---- windows ----
+  const groundRow = (cx, cz, len, ny, { door = false, awning = true } = {}) => {
+    const n = Math.max(1, Math.floor((len - 0.6) / 2.7)), step = len / n;
+    for (let i = 0; i < n; i++) {
+      if (door && i === Math.floor(n / 2)) continue;
+      const t = -len / 2 + step * (i + 0.5);
+      const u = onWall(g, cx + Math.cos(ny) * t, cz - Math.sin(ny) * t, ny);
+      B(u, 1.4, 2.4, 0.1, P.glass, 0, 0.9, 0.08);
+      add(u, cylGeo(0.7, 0.7, 0.1, 12), mat(P.glass), 0, 3.3, 0.08).rotation.x = Math.PI / 2;
+      B(u, 1.7, 0.16, 0.3, trim, 0, 0.74, 0.14);
+      if (awning) B(u, 1.9, 0.08, 1.0, accent, 0, 4.0, 0.5).rotation.x = 0.5;
+    }
+  };
+  const wallRow = (cx, cz, len, ny, opts) => {
+    windowsOnWall(g, cx, cz, len, ny, nFl, r, { y0: GH });
+    groundRow(cx, cz, len, ny, opts);
+  };
+  const midX = (CR / 2 + (pc[0] - PV / 2)) / 2, midLen = pc[0] - PV / 2 - CR / 2;
+  for (const sx of [-1, 1]) {
+    wallRow(sx * midX, D / 2, midLen, 0);                                  // front, between risalits
+    wallRow(sx * (W / 2), 0, D - 2 * (PV - 0.3), sx * Math.PI / 2);        // sides
+    wallRow(sx * (W / 2 - T), 0, D - 2 * T, -sx * Math.PI / 2, { awning: false }); // courtyard sides
+    for (const sz of [-1, 1]) {                                            // corner pavilions
+      wallRow(sx * pc[0], sz * (pc[1] + PV / 2), PV, sz > 0 ? 0 : Math.PI);
+      wallRow(sx * (pc[0] + PV / 2), sz * pc[1], PV, sx * Math.PI / 2);
+    }
+  }
+  wallRow(0, -D / 2, W - 2 * (PV - 0.3), Math.PI);                         // back
+  wallRow(0, zF, CR, 0, { door: true });                                   // centre risalit
+  wallRow(0, D / 2 - T, W - 2 * T, Math.PI, { awning: false });            // courtyard
+  wallRow(0, -D / 2 + T, W - 2 * T, 0, { awning: false });
+  // pilasters on the centre risalit and a balcony over the entrance
+  for (const x of [-CR / 2 + 0.35, -CR / 6, CR / 6, CR / 2 - 0.35]) B(g, 0.5, EH - GH - 0.6, 0.18, trim, x, GH, zF + 0.05);
+  B(g, CR - 1.2, 0.2, 1.1, trim, 0, GH + 0.5, zF + 0.5);
+  B(g, CR - 1.2, 0.7, 0.08, P.dark, 0, GH + 0.7, zF + 1.0);
+
+  // ---- entrance: steps, doors, canopy, carpet ----
+  B(g, 6.4, 0.22, 1.4, P.stone, 0, 0, zF + 0.7);
+  B(g, 3.6, 3.3, 0.16, 0x25303f, 0, 0.5, zF + 0.06);
+  B(g, 0.1, 3.3, 0.2, gold, 0, 0.5, zF + 0.08);
+  const cz = zF + 2.4;
+  B(g, 8.3, 0.1, 5.0, gold, 0, 3.62, cz);
+  B(g, 8.0, 0.7, 4.8, accent, 0, 3.7, cz);
+  for (const sx of [-3, -1, 1, 3]) B(g, 0.6, 0.06, 4.8, P.white, sx * 1.0, 4.4, cz);
+  flatPlaneV(g, 6.0, 0.55, textMat('ATLANTIC', gold, accent, 512, 48, 'bold 40px Georgia, "Times New Roman", serif', 12), 0, 4.05, cz + 2.41);
+  for (const sx of [-1, 1]) {
+    C(g, 0.14, 0.14, 3.7, 8, gold, sx * 3.6, 0, zF + 4.3);
+    C(g, 0.5, 0.55, 0.6, 8, P.stone, sx * 5.2, 0, zF + 1.0);
+    bush(g, sx * 5.2, 0.5, zF + 1.0, 0.6, P.hedge);
+  }
+  B(g, 3.0, 0.04, 5.2, P.red, 0, 0.03, zF + 2.6, true);
+
+  // ---- mansard roof: overlapping hipped frustums form the ring ----
+  const s = 1.7, MH = 3.4, e = 0.3;   // slope inset, roof height, eave setback
+  const roof = (w, d, x, z) => {
+    add(g, taperGeo(w - e, d - e, w - e - 2 * s, d - e - 2 * s, MH), mat(slate, true), x, EH, z);
+    B(g, w - e - 2 * s - 0.3, 0.1, d - e - 2 * s - 0.3, deckC, x, EH + MH - 0.04, z);
+  };
+  roof(W, T, 0, D / 2 - T / 2);
+  roof(W, T, 0, -D / 2 + T / 2);
+  for (const sx of [-1, 1]) roof(T, D, sx * (W / 2 - T / 2), 0);
+  // balustrade with urns on the cornice
+  const urn = (x, z, y = EH + 0.6) => {
+    C(g, 0.22, 0.12, 0.42, 6, trim, x, y, z);
+    add(g, new THREE.IcosahedronGeometry(0.2, 0), mat(trim, true), x, y + 0.56, z);
+  };
+  const bal = 0.28;
+  for (const sz of [-1, 1]) {
+    B(g, W + 2 * bal, 0.6, 0.22, trim, 0, EH, sz * (D / 2 + bal));
+    for (let x = -pc[0] + PV / 2 + 1; x <= pc[0] - PV / 2 - 0.9; x += 2.95) if (sz < 0 || Math.abs(x) > CR / 2 + 0.4) urn(x, sz * (D / 2 + bal));
+  }
+  for (const sx of [-1, 1]) {
+    B(g, 0.22, 0.6, D + 2 * bal, trim, sx * (W / 2 + bal), EH, 0);
+    for (let z = -pc[1] + PV / 2 + 1; z <= pc[1] - PV / 2 - 0.9; z += 2.6) urn(sx * (W / 2 + bal), z);
+  }
+  // dormers on the outer slopes
+  const dormers = (cx, cz, len, ny) => {
+    const n = Math.max(1, Math.floor((len - 0.6) / 2.7)), step = len / n;
+    for (let i = 0; i < n; i++) {
+      const t = -len / 2 + step * (i + 0.5);
+      const u = onWall(g, cx + Math.cos(ny) * t, cz - Math.sin(ny) * t, ny, EH);
+      B(u, 1.25, 1.7, 1.5, wall, 0, 0.1, -1.1);
+      B(u, 1.5, 0.14, 1.75, slate, 0, 1.8, -1.05);
+      B(u, 0.85, 1.05, 0.06, P.glass, 0, 0.5, -0.34);
+    }
+  };
+  for (const sx of [-1, 1]) {
+    dormers(sx * midX, D / 2, midLen, 0);
+    dormers(sx * (W / 2), 0, D - 2 * (PV - 0.3), sx * Math.PI / 2);
+  }
+  dormers(0, -D / 2, W - 2 * (PV - 0.3), Math.PI);
+  // corner pavilions: steeper roofs with a verdigris cap and a gold finial
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const x = sx * pc[0], z = sz * pc[1], ph = 5.2;
+    for (const a of [-1, 1]) for (const b of [-1, 1]) urn(x + a * (PV / 2 + 0.2), z + b * (PV / 2 + 0.2), EH);
+    if (sx > 0 && sz > 0) continue; // the globe corner gets an attic instead (below)
+    add(g, taperGeo(PV - 0.2, PV - 0.2, 3.6, 3.6, ph), mat(slate, true), x, EH, z);
+    B(g, 4.0, 0.2, 4.0, trim, x, EH + ph, z);
+    add(g, taperGeo(3.5, 3.5, 0.5, 0.5, 1.5), mat(copper, true), x, EH + ph + 0.2, z);
+    C(g, 0.05, 0.08, 1.5, 5, gold, x, EH + ph + 1.6, z);
+  }
+  // chimneys and skylights on the flat decks
+  const chimney = (x, z, alongZ) => {
+    B(g, alongZ ? 0.9 : 2.0, 1.5, alongZ ? 2.0 : 0.9, wall, x, EH + MH, z);
+    B(g, alongZ ? 1.1 : 2.2, 0.14, alongZ ? 2.2 : 1.1, trim, x, EH + MH + 1.5, z);
+    for (const o of [-0.55, 0.55]) C(g, 0.2, 0.2, 0.4, 6, P.coral, x + (alongZ ? 0 : o), EH + MH + 1.64, z + (alongZ ? o : 0));
+  };
+  const sky = (x, z) => { B(g, 1.9, 0.3, 1.5, P.white, x, EH + MH, z); B(g, 1.55, 0.34, 1.15, 0x9fd6e2, x, EH + MH, z); };
+  for (const x of [-9, -3, 3, 9]) chimney(x, -D / 2 + T / 2 + (x % 2 ? 0.9 : -0.9), false);
+  for (const x of [-6, 0, 6]) sky(x, -D / 2 + T / 2);
+  for (const sx of [-1, 1]) {
+    for (const z of [-5, 0.5, 6]) chimney(sx * (W / 2 - T / 2), z, true);
+    for (const z of [-2.3, 3.2]) sky(sx * (W / 2 - T / 2), z);
+    chimney(sx * 12.2, D / 2 - T / 2, true);
+  }
+
+  // ---- centre attic with flags; the globe carried by two figures sits on the front corner ----
+  const AH = 3.0, ad = 3.0, az = zF - ad / 2, ay = EH + AH;
+  B(g, CR + 0.2, AH, ad, wall, 0, EH, az);
+  B(g, CR + 0.8, 0.25, ad + 0.6, trim, 0, ay - 0.25, az);
+  for (const x of [-3.4, 0, 3.4]) {
+    const o = add(g, cylGeo(0.62, 0.62, 0.1, 12), mat(P.glass), x, EH + 1.45, zF + 0.02);
+    o.rotation.x = Math.PI / 2;
+  }
+  for (const x of [-CR / 2 + 0.1, CR / 2 - 0.1]) urn(x, zF - 0.3, ay);
+  // corner attic (front, +X corner) carrying the globe
+  const gx = pc[0], gz = pc[1], cy = EH + AH;
+  B(g, PV + 0.2, AH, PV + 0.2, wall, gx, EH, gz);
+  B(g, PV + 0.8, 0.25, PV + 0.8, trim, gx, cy - 0.25, gz);
+  for (const o of [-1.9, 1.9]) {
+    add(g, cylGeo(0.62, 0.62, 0.1, 12), mat(P.glass), gx + o, EH + 1.45, gz + PV / 2 + 0.12).rotation.x = Math.PI / 2;
+    add(g, cylGeo(0.62, 0.62, 0.1, 12), mat(P.glass), gx + PV / 2 + 0.12, EH + 1.45, gz + o).rotation.z = Math.PI / 2;
+  }
+  for (const a of [-1, 1]) for (const b of [-1, 1]) urn(gx + a * (PV / 2 + 0.1), gz + b * (PV / 2 + 0.1), cy);
+  B(g, PV - 1.6, 0.12, PV - 1.6, deckC, gx, cy, gz);
+  B(g, 4.6, 0.7, 2.6, wall, gx, cy, gz);
+  B(g, 5.0, 0.16, 3.0, trim, gx, cy + 0.7, gz);
+  const gy = cy + 0.86, GR = 1.7, gc = gy + 2.3 + GR;          // globe centre height
+  C(g, 0.45, 0.7, 2.4, 8, P.stone, gx, gy, gz);
+  add(g, new THREE.IcosahedronGeometry(GR, 2), mat(copper, true), gx, gc, gz);
+  const ringMat = mat(gold);
+  const eq = add(g, new THREE.TorusGeometry(GR + 0.04, 0.09, 5, 24), ringMat, gx, gc, gz); eq.rotation.x = Math.PI / 2;
+  const mer = add(g, new THREE.TorusGeometry(GR + 0.04, 0.09, 5, 24), ringMat, gx, gc, gz); mer.rotation.y = Math.PI / 2;
+  add(g, new THREE.TorusGeometry(GR + 0.04, 0.09, 5, 24), ringMat, gx, gc, gz);
+  for (const sx of [-1, 1]) {                                   // the two caryatids
+    const f = new THREE.Group();
+    add(f, taperGeo(0.8, 0.6, 0.55, 0.45, 1.9), mat(P.stone, true), 0, 0, 0);
+    add(f, new THREE.IcosahedronGeometry(0.3, 1), mat(P.stone, true), 0, 2.2, 0);
+    const arm = B(f, 0.2, 1.5, 0.24, P.stone, -sx * 0.45, 1.5, 0); arm.rotation.z = sx * 0.55;
+    f.position.set(gx + sx * 1.75, gy, gz);
+    g.add(f);
+  }
+  // flags on the attic
+  [[-1, P.red], [1, accent]].forEach(([sx, col]) => {
+    const x = sx * (CR / 2 - 1.2);
+    C(g, 0.06, 0.06, 5.5, 5, P.white, x, ay, az);
+    C(g, 0.12, 0.12, 0.12, 6, gold, x, ay + 5.5, az);
+    const fl = B(g, 2.2, 0.06, 1.4, col, x + 1.15, ay + 4.9, az + 0.35); fl.rotation.x = 0.75;
+    B(g, 2.2, 0.07, 0.3, P.white, x + 1.15, ay + 4.9, az + 0.35).rotation.x = 0.75;
+  });
+  // roof lettering on the front deck, readable from above
+  const lw = 17, lh = lw / 6;
+  const lz = az - ad / 2 - 0.45 - lh / 2;
+  flatPlane(g, lw, lh, textMat('ATLANTIC', P.white, deckC, 1024, 170, 'bold 128px Georgia, "Times New Roman", serif', 26), 0, EH + MH + 0.08, lz);
+  for (const o of [-1, 1]) B(g, lw, 0.04, 0.16, gold, 0, EH + MH + 0.05, lz + o * (lh / 2 + 0.2), true);
+
+  // ---- courtyard garden with a fountain ----
+  const cw = W - 2 * T, cd = D - 2 * T;
+  B(g, cw, 0.06, cd, 0xd6ccb6, 0, 0, 0, true);
+  add(g, slabGeo(cw - 2.4, cd - 2.4, 0.06, 1.5, 0, 3), mat(P.grass), 0, 0.06, 0, true);
+  C(g, 2.3, 2.4, 0.45, 16, P.stone, 0, 0.06, 0);
+  C(g, 1.95, 1.95, 0.47, 16, 0x58c6dc, 0, 0.06, 0, true);
+  C(g, 0.25, 0.4, 1.1, 8, P.stone, 0, 0.06, 0);
+  C(g, 0.7, 0.3, 0.14, 10, P.stone, 0, 1.1, 0);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) bush(g, sx * (cw / 2 - 2.4), 0.12, sz * (cd / 2 - 2.4), 0.8, sx * sz > 0 ? P.hedge : 0x8cc16c);
+    umbrella(g, sx * 5.2, 0.12, 0, P.white);
+    for (const a of [0, 1, 2, 3]) B(g, 0.45, 0.5, 0.45, accent, sx * 5.2 + Math.cos(a * 1.571 + 0.78) * 1.1, 0.12, Math.sin(a * 1.571 + 0.78) * 1.1);
+  }
+
+  g.userData.radius = Math.hypot(W, D + 10) / 2;
+  g.userData.height = gc + GR + 2;
+  g.userData.posts = [[-3.6, zF + 4.3, 0.3], [3.6, zF + 4.3, 0.3], [-5.2, zF + 1.0, 0.6], [5.2, zF + 1.0, 0.6]];
+  return g;
+}
 /** Vertical plane facing +Z. */
 function flatPlaneV(parent, w, h, material, x, y, z) {
   return add(parent, new THREE.PlaneGeometry(w, h), material, x, y, z);
+}
+
+/* ------------------------------------------------------------------ */
+/* Hamburg Rathaus – sandstone town hall, copper roofs, clock tower     */
+/* ------------------------------------------------------------------ */
+let _clockMat = null;
+function clockMat() {
+  if (!_clockMat) _clockMat = new THREE.MeshLambertMaterial({
+    map: canvasTex(128, 128, (c) => {
+      c.fillStyle = css(P.mustard); c.fillRect(0, 0, 128, 128);
+      c.fillStyle = '#f7f1e1'; c.beginPath(); c.arc(64, 64, 54, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = css(P.dark); c.lineCap = 'round';
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2, r0 = i % 3 ? 45 : 40;
+        c.lineWidth = i % 3 ? 3 : 6;
+        c.beginPath(); c.moveTo(64 + Math.sin(a) * r0, 64 - Math.cos(a) * r0); c.lineTo(64 + Math.sin(a) * 50, 64 - Math.cos(a) * 50); c.stroke();
+      }
+      const hand = (a, len, w) => { c.lineWidth = w; c.beginPath(); c.moveTo(64, 64); c.lineTo(64 + Math.sin(a) * len, 64 - Math.cos(a) * len); c.stroke(); };
+      hand(-1.02, 27, 8); hand(1.05, 40, 5);
+    }),
+  });
+  return _clockMat;
+}
+/** roofGeo with the ridge along Z (len along Z, span along X). */
+function roofGeoZ(len, span, h, hip = 0, ends = false) {
+  const q = roofGeo(len, span, h, hip, ends);
+  q.rotateY(Math.PI / 2);
+  return q;
+}
+
+/**
+ * Hamburg Rathaus. Real-world size by default (110 x 46 m body, the tower stands 4.7 m proud
+ * of the front). The main facade and the tower face +Z, like the Atlantic's entrance.
+ * towerHeight is stylised (the real one is 112 m) so the spire stays readable from the
+ * top-down camera.
+ */
+export function createRathaus({ width = 110, depth = 46, towerHeight = 62 } = {}) {
+  const g = new THREE.Group();
+  const W = Math.max(84, width), D = Math.max(40, depth);
+  const sand = 0xdccaa6, base = 0xbfb39c, trim = 0xefe3c8, bronze = 0x8a7350;
+  const copper = mix(P.teal, P.sage, 0.55), copperD = darken(copper, 0.2), gold = P.mustard;
+  const GH = 5.5, MF = 6.5, UF = 4.0, EH = GH + MF + UF;   // ground / main / upper floor, eave height
+  const T = 16, SW = 16, BT = 12;                          // front wing depth, side wing width, back wing depth
+  const CH = Math.min(20.5, W / 2 - SW - 8), NOTCH = 9;    // festival hall half width, depth of the rear court
+  const PJ = 1.2;                                          // projection of the end pavilions
+  const pitch = 1.06, RH = (T / 2) * pitch;                // main roof height
+  const TW = 13, tz = D / 2 + 4.7 - TW / 2;                // tower width / centre
+  const zF = D / 2, zf = D / 2 - T / 2;
+  const cm = mat(copper, true);
+
+  // ---- walls ----
+  const block = (w, d, x, z, h = EH) => {
+    B(g, w + 0.3, 0.6, d + 0.3, P.stone, x, 0, z);
+    B(g, w + 0.14, GH, d + 0.14, base, x, 0, z);
+    B(g, w, h, d, sand, x, 0, z);
+    B(g, w + 0.4, 0.28, d + 0.4, trim, x, GH - 0.14, z);
+    B(g, w + 0.3, 0.2, d + 0.3, trim, x, GH + MF - 0.1, z);
+    B(g, w + 0.9, 0.4, d + 0.9, trim, x, h - 0.4, z);
+  };
+  const sx2 = W / 2 - SW / 2, cw = W / 2 - SW - CH, cxm = (CH + W / 2 - SW) / 2;
+  block(W - 2 * SW, T, 0, zf);                                         // front wing
+  for (const sx of [-1, 1]) {
+    block(SW, D + PJ, sx * sx2, PJ / 2);                               // side wings, ending in the front pavilions
+    block(cw, BT, sx * cxm, -D / 2 + BT / 2);                          // back wings
+  }
+  const hz0 = -D / 2 + NOTCH, hz1 = D / 2 - T;
+  block(2 * CH, hz1 - hz0, 0, (hz0 + hz1) / 2);                        // festival hall
+
+  // ---- windows ----
+  const halfDisc = (u, r, color, x, y, z) => add(u, new THREE.CircleGeometry(r, 6, 0, Math.PI), mat(color), x, y, z);
+  const win = (u, w, h, y, arch = false, x = 0) => {
+    const z = y < GH ? 0.08 : 0;                         // the ground floor masonry stands a little proud
+    B(u, w + 0.5, h + 0.3, 0.12, trim, x, y - 0.2, z);
+    add(u, new THREE.PlaneGeometry(w, h), mat(P.glass), x, y + h / 2, z + 0.07);
+    if (arch) { halfDisc(u, w / 2 + 0.25, trim, x, y + h + 0.1, z + 0.062); halfDisc(u, w / 2, P.glass, x, y + h, z + 0.072); }
+  };
+  const row = (cx, cz, len, ny, style) => {
+    const n = Math.max(1, Math.round(len / 4.6)), step = len / n;
+    for (let i = 0; i < n; i++) {
+      const t = -len / 2 + step * (i + 0.5);
+      style(onWall(g, cx + Math.cos(ny) * t, cz - Math.sin(ny) * t, ny), i, n, step);
+    }
+  };
+  const front = (u, i, n, step) => {
+    win(u, 1.9, 2.4, 1.3, true);
+    win(u, 2.1, 3.4, GH + 1.0, true);
+    B(u, 3.1, 2.3, 0.12, trim, 0, GH + MF + 0.8, 0);
+    for (const o of [-0.72, 0.72]) add(u, new THREE.PlaneGeometry(1.05, 1.8), mat(P.glass), o, GH + MF + 1.95, 0.07);
+    if (i < n - 1) {                                                   // bronze statues between the main-floor windows
+      B(u, 0.9, 0.25, 0.55, trim, step / 2, GH + 1.3, 0.2);
+      B(u, 0.55, 2.3, 0.4, bronze, step / 2, GH + 1.55, 0.2);
+    }
+  };
+  const plain = (u) => {
+    win(u, 1.7, 2.2, 1.5);
+    win(u, 1.9, 3.3, GH + 1.1, true);
+    win(u, 2.3, 1.8, GH + MF + 1.0);
+  };
+  const court = (u) => {
+    for (const [h, y] of [[2.2, 1.5], [3.6, GH + 1.1], [1.8, GH + MF + 1.0]]) add(u, new THREE.PlaneGeometry(1.9, h), mat(P.glass), 0, y + h / 2, y < GH ? 0.1 : 0.02);
+  };
+  const czm = (BT - T) / 2, cdep = D - T - BT;
+  for (const sx of [-1, 1]) {
+    row(sx * (TW / 2 + W / 2 - SW) / 2, zF, W / 2 - SW - TW / 2, 0, front);     // front, tower to pavilion
+    row(sx * sx2, zF + PJ, SW - 3.4, 0, front);                                 // pavilion fronts
+    row(sx * (W / 2), PJ / 2, D + PJ - 4, sx * Math.PI / 2, plain);             // sides
+    row(sx * (W / 2 - (SW + cw) / 2), -D / 2, SW + cw - 3, Math.PI, plain);     // back
+    row(sx * cxm, hz1, cw, Math.PI, court);                                     // inner courtyards
+    row(sx * cxm, -D / 2 + BT, cw, 0, court);
+    row(sx * CH, czm, cdep, sx * Math.PI / 2, court);
+    row(sx * (W / 2 - SW), czm, cdep, -sx * Math.PI / 2, court);
+    B(g, cw, 0.08, cdep, 0xd6ccb6, sx * cxm, 0, czm, true);
+  }
+  row(0, hz0, 2 * CH - 3, Math.PI, plain);                                      // festival hall, towards the rear court
+
+  // ---- copper roofs ----
+  add(g, roofGeo(W - SW, T - 0.3, RH), cm, 0, EH, zf);                                         // front wing
+  add(g, roofGeo(2 * CH - 0.3, hz1 - hz0 + T / 2, RH + 0.9, 9), cm, 0, EH, (hz0 + zf) / 2);    // festival hall (hipped)
+  for (const sx of [-1, 1]) {
+    add(g, roofGeoZ(D + PJ - 1.2, SW - 0.3, RH), cm, sx * sx2, EH, PJ / 2);                    // side wings
+    add(g, roofGeo(cw + SW / 2, BT - 0.3, (BT / 2) * pitch, 0, true), cm, sx * (cxm + SW / 4), EH, -D / 2 + BT / 2);
+    for (const sz of [-1, 1]) {
+      // stone gables closing the side wing roofs, with a round window and a gold finial
+      const gz = sz > 0 ? zF + PJ - 0.5 : -D / 2 + 0.5, x = sx * sx2;
+      add(g, roofGeoZ(1.0, SW + 0.3, RH + 1.4, 0, true), mat(sand, true), x, EH, gz);
+      const o = add(g, new THREE.CircleGeometry(1.3, 10), mat(P.glass), x, EH + 3.2, gz + sz * 0.52); if (sz < 0) o.rotation.y = Math.PI;
+      add(g, new THREE.ConeGeometry(0.3, 1.8, 5), mat(gold, true), x, EH + RH + 2.2, gz);
+      // corner turrets
+      const tx = sx * (W / 2 - 0.2), tzc = sz > 0 ? zF + PJ - 0.2 : -D / 2 + 0.2;
+      C(g, 1.25, 1.25, EH + 1.6, 8, sand, tx, 0, tzc);
+      C(g, 1.5, 1.5, 0.3, 8, trim, tx, EH + 1.6, tzc);
+      add(g, new THREE.ConeGeometry(1.4, 4.4, 8), cm, tx, EH + 1.9 + 2.2, tzc);
+      C(g, 0.05, 0.08, 1.2, 5, gold, tx, EH + 6.2, tzc);
+    }
+  }
+  // gabled stone dormers along the eaves
+  const dormer = (x, z, ny) => {
+    const u = onWall(g, x, z, ny, EH);
+    B(u, 2.6, 2.8, 3.0, sand, 0, 0, -1.6);
+    add(u, roofGeoZ(3.3, 3.0, 1.7, 0, true), cm, 0, 2.8, -1.6);
+    add(u, new THREE.PlaneGeometry(1.3, 1.7), mat(P.glass), 0, 1.5, -0.08);
+  };
+  const fl = W / 2 - SW - TW / 2;
+  for (const sx of [-1, 1]) {
+    for (const k of [1, 2, 3]) dormer(sx * (TW / 2 + (k * fl) / 4), zF, 0);
+    for (let k = 1; k <= 4; k++) dormer(sx * (W / 2), -D / 2 + (k * (D + PJ)) / 5, sx * Math.PI / 2);
+    for (const k of [1, 2]) dormer(sx * (CH + (k * cw) / 3), -D / 2, Math.PI);
+  }
+  // ridge turret on the festival hall
+  const ry = EH + RH + 0.5, rz = (hz0 + zf) / 2;
+  C(g, 1.5, 1.7, 2.6, 8, copperD, 0, ry, rz);
+  add(g, new THREE.ConeGeometry(1.8, 5.0, 8), cm, 0, ry + 2.6 + 2.5, rz);
+  C(g, 0.05, 0.08, 1.4, 5, gold, 0, ry + 7.5, rz);
+
+  // ---- tower ----
+  const S1 = EH + RH + 1.5, k = Math.max(0.4, (towerHeight - S1 - 3.25) / 32.45);
+  B(g, TW + 0.3, 0.6, TW + 0.3, P.stone, 0, 0, tz);
+  B(g, TW + 0.14, GH, TW + 0.14, base, 0, 0, tz);
+  B(g, TW, S1, TW, sand, 0, 0, tz);
+  for (const y of [GH - 0.14, GH + MF - 0.1, EH - 0.4]) B(g, TW + 0.4, 0.28, TW + 0.4, trim, 0, y, tz);
+  for (const a of [-1, 1]) for (const b of [-1, 1]) B(g, 1.6, S1, 1.6, trim, a * (TW / 2 - 0.55), 0, tz + b * (TW / 2 - 0.55));
+  const tf = onWall(g, 0, tz + TW / 2, 0);
+  B(tf, 5.6, 4.3, 0.2, trim, 0, 0.3, 0.02);                                       // portal surround
+  add(tf, cylGeo(2.8, 2.8, 0.2, 12), mat(trim), 0, 4.6, 0.12).rotation.x = Math.PI / 2;
+  B(tf, 4.4, 4.3, 0.3, 0x25303f, 0, 0.3, 0.05);                                   // wrought-iron gate
+  add(tf, cylGeo(2.2, 2.2, 0.3, 12), mat(0x25303f), 0, 4.6, 0.2).rotation.x = Math.PI / 2;
+  for (const x of [-1.1, 0, 1.1]) B(tf, 0.1, 6.0 - Math.abs(x) * 0.4, 0.34, gold, x, 0.3, 0.06);
+  B(tf, 4.4, 0.12, 0.36, gold, 0, 4.5, 0.06);
+  B(tf, 7.6, 0.3, 1.5, trim, 0, GH + 1.9, 0.75);                                  // balcony
+  B(tf, 7.6, 0.9, 0.12, trim, 0, GH + 2.2, 1.44);
+  win(tf, 2.6, 4.2, GH + 2.3, true);
+  B(tf, 2.6, 3.0, 0.16, P.red, 0, EH + 1.4, 0.08);                                // Hamburg arms: white castle on red
+  B(tf, 1.5, 1.1, 0.2, P.white, 0, EH + 2.0, 0.1);
+  for (const x of [-0.5, 0, 0.5]) B(tf, 0.34, 0.7 + (x ? 0 : 0.25), 0.2, P.white, x, EH + 3.1, 0.1);
+  B(g, 9.5, 0.24, 2.4, P.stone, 0, 0, tz + TW / 2 + 1.2);                         // steps
+  for (let i = 0; i < 4; i++) {                                                   // belfry openings above the roofs
+    const u = onWall(g, Math.sin(i * Math.PI / 2) * TW / 2, tz + Math.cos(i * Math.PI / 2) * TW / 2, i * Math.PI / 2, S1 - 7.4);
+    for (const x of [-2, 2]) win(u, 1.5, 4.6, 0, true, x);
+  }
+  // clock stage
+  const CW = TW - 2, y1 = S1 + 0.5, CS = 7 * k, y2 = y1 + CS;
+  B(g, TW + 1.6, 0.5, TW + 1.6, trim, 0, S1, tz);
+  B(g, CW, CS, CW, sand, 0, y1, tz);
+  for (let i = 0; i < 4; i++) {
+    const u = onWall(g, Math.sin(i * Math.PI / 2) * CW / 2, tz + Math.cos(i * Math.PI / 2) * CW / 2, i * Math.PI / 2, y1 + CS / 2);
+    add(u, new THREE.CircleGeometry(Math.min(3.1, CS * 0.45), 20), clockMat(), 0, 0, 0.06);
+  }
+  B(g, CW + 1.6, 0.5, CW + 1.6, trim, 0, y2, tz);
+  for (const a of [-1, 1]) for (const b of [-1, 1]) {
+    const x = a * (TW / 2 + 0.2), z = tz + b * (TW / 2 + 0.2);                    // pinnacles on the lower gallery
+    C(g, 0.5, 0.6, 2.2, 6, trim, x, S1 + 0.5, z);
+    add(g, new THREE.ConeGeometry(0.7, 2.2, 6), cm, x, S1 + 2.7 + 1.1, z);
+    const x2 = a * (CW / 2 + 0.1), z2 = tz + b * (CW / 2 + 0.1);                  // corner turrets on the upper gallery
+    C(g, 0.85, 0.85, 2.6, 8, sand, x2, y2 + 0.5, z2);
+    add(g, new THREE.ConeGeometry(1.05, 3.4, 8), cm, x2, y2 + 3.1 + 1.7, z2);
+    C(g, 0.04, 0.06, 0.9, 5, gold, x2, y2 + 6.4, z2);
+  }
+  // copper helm: pyramid, lantern, bulb, second lantern, spire
+  const y3 = y2 + 0.5, H1 = 6.5 * k, H2 = 4 * k, H3 = 3 * k, H4 = 2.6 * k;
+  add(g, taperGeo(CW - 0.6, CW - 0.6, 6.2, 6.2, H1), cm, 0, y3, tz);
+  const y4 = y3 + H1;
+  C(g, 3.7, 3.7, 0.3, 8, trim, 0, y4, tz);
+  C(g, 3.2, 3.2, H2, 8, copperD, 0, y4 + 0.3, tz);
+  const y5 = y4 + 0.3 + H2;
+  C(g, 3.7, 3.7, 0.3, 8, trim, 0, y5, tz);
+  C(g, 1.6, 3.5, H3, 8, copper, 0, y5 + 0.3, tz);
+  const y6 = y5 + 0.3 + H3;
+  C(g, 1.35, 1.35, H4, 8, copperD, 0, y6, tz);
+  C(g, 1.8, 1.8, 0.25, 8, gold, 0, y6 + H4, tz);
+  const y7 = y6 + H4 + 0.25, H5 = Math.max(4, towerHeight - y7 - 2);
+  add(g, new THREE.ConeGeometry(1.6, H5, 8), cm, 0, y7 + H5 / 2, tz);
+  C(g, 0.06, 0.1, 2.0, 5, gold, 0, y7 + H5 - 0.3, tz);
+  add(g, new THREE.IcosahedronGeometry(0.4, 1), mat(gold, true), 0, y7 + H5 + 0.5, tz);
+
+  // ---- forecourt flags and the Hygieia fountain in the rear court ----
+  const pz = tz + TW / 2 + 3.5, posts = [];
+  for (const sx of [-1, 1]) {
+    const x = sx * 10.5;
+    C(g, 0.3, 0.4, 0.6, 8, P.stone, x, 0, pz);
+    C(g, 0.09, 0.11, 13, 6, P.white, x, 0.6, pz);
+    C(g, 0.16, 0.16, 0.16, 6, gold, x, 13.6, pz);
+    B(g, 3.0, 0.06, 1.9, P.red, x + 1.55, 12.5, pz + 0.45).rotation.x = 0.75;
+    B(g, 0.9, 0.08, 0.7, P.white, x + 1.55, 12.5, pz + 0.45).rotation.x = 0.75;
+    posts.push([x, pz, 0.4]);
+  }
+  const fz = -D / 2 + NOTCH / 2;
+  B(g, 2 * CH, 0.08, NOTCH, 0xd6ccb6, 0, 0, fz, true);
+  C(g, 3.0, 3.1, 0.6, 12, P.stone, 0, 0.08, fz);
+  C(g, 2.6, 2.6, 0.62, 12, 0x58c6dc, 0, 0.08, fz, true);
+  C(g, 0.5, 0.8, 2.0, 8, P.stone, 0, 0.08, fz);
+  C(g, 1.3, 0.5, 0.2, 8, P.stone, 0, 2.0, fz);
+  add(g, taperGeo(0.7, 0.6, 0.4, 0.35, 1.7), mat(bronze, true), 0, 2.2, fz);
+  add(g, new THREE.IcosahedronGeometry(0.27, 0), mat(bronze, true), 0, 4.1, fz);
+  posts.push([0, fz, 3.1]);
+
+  g.userData.radius = Math.hypot(W, D + 10) / 2;
+  g.userData.height = y7 + H5 + 1;
+  g.userData.posts = posts;
+  // solid parts as local rectangles [x0, z0, x1, z1], for collision
+  g.userData.boxes = [
+    [-W / 2 + SW, hz1, W / 2 - SW, zF], [-CH, hz0, CH, hz1], [-TW / 2, zF, TW / 2, tz + TW / 2],
+    [-W / 2, -D / 2, -W / 2 + SW, zF + PJ], [W / 2 - SW, -D / 2, W / 2, zF + PJ],
+    [-W / 2 + SW, -D / 2, -CH, -D / 2 + BT], [CH, -D / 2, W / 2 - SW, -D / 2 + BT],
+  ];
+  return g;
 }
 
 /* ------------------------------------------------------------------ */

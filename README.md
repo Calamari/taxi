@@ -30,9 +30,15 @@ About a third of the pedestrians want a ride. While the roof sign is lit (free),
 - `index.html` – page, HUD, importmap (`three` → `./lib/three.module.js`)
 - `game.js` – city layout, road graph, traffic lights, AI cars, pedestrians, taxi physics, camera
 - `damage.js` – crash damage: dents the car body where it was hit, debris, smoke, and handling penalties (see the `damage-prototype` branch for the research write-up)
-- `models.js` – all procedural models (cars, taxi, pedestrians, houses, hotel, traffic lights, lamps, trees, parking lot, park)
-- `models-preview.html` – model gallery (`?view=overview|vehicles|people|hotel|houses|lots|street|signals|roofs|taxi`)
+- `models.js` – all procedural models (cars, taxi, pedestrians, houses, hotel, Hotel Atlantic, Hamburg Rathaus, traffic lights, lamps, trees, parking lot, park)
+- `models-preview.html` – model gallery (`?view=overview|vehicles|people|hotel|atlantic|atlanticFront|rathaus|rathausFront|rathausTower|houses|lots|street|signals|roofs|taxi`)
+- `editor/` – level editor, `levels/` – level JSON files, `tools/osm-import/` – OSM → level converter
+- `city.html` / `city.js` – drive a level file (`?level=` URL, default `levels/hamburg-alster.json`)
 - `tools/` – headless Chrome scripts (puppeteer-core) used for screenshots and a simulation check
+
+## Level editor
+
+`editor/` is a 2D map editor for level files: open http://localhost:8000/editor/ while the server above runs. It loads `levels/hamburg-alster.json` (the Alster area of Hamburg, built from OpenStreetMap by `tools/osm-import/`), lets you draw and delete roads, zones, parks, water, traffic lights, landmarks and regions, and exports the result as JSON. Edits are kept in the browser until you export. The format is described in [`docs/level-format.md`](docs/level-format.md).
 
 ## Debug
 
